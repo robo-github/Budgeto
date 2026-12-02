@@ -8,9 +8,13 @@
     "scheme": "budgeto",
     "userInterfaceStyle": "dark",
     "ios": {
+      "bundleIdentifier": "com.anand.budgeto",
+      "buildNumber": "1",
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.anand.budgeto",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#05050B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

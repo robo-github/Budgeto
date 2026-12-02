@@ -4,6 +4,9 @@
   "private": true,
   "description": "Budgeto Phase 2 backend API: Email & Google OAuth, MongoDB Atlas cloud sync, and keyed market data proxy",
   "main": "dist/index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",

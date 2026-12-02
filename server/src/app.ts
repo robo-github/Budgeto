@@ -9,6 +9,7 @@ import { createSyncRouter } from './routes/sync';
 
 export function createApp(env: ServerEnv): Application {
   const app = express();
+  app.set('trust proxy', 1);
 
   app.use(helmet());
   app.use(
