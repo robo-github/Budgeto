@@ -1,0 +1,943 @@
+import * as Haptics from 'expo-haptics';
+import { useRouter } from 'expo-router';
+import {
+  AlertTriangle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Bike,
+  CandlestickChart,
+  CheckCircle2,
+  CreditCard,
+  Plus,
+  User,
+  X,
+} from 'lucide-react-native';
+import React, { useMemo, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import {
+  AmountText,
+  BucketCard,
+  Button,
+  Card,
+  EmptyState,
+  GoalCard,
+  ProgressRing,
+  Snackbar,
+  TransactionRow,
+} from '@/components';
+import { QuickAddExpenseSheet } from '@/features/expenses';
+import { AddGigSheet, AddIncomeSheet } from '@/features/income';
+import { PayEmiSheet } from '@/features/loans';
+import {
+  computeMonthBucketSummaries,
+  getEmiFundingStatus,
+  getLoanDueStatus,
+} from '@/lib/calculations';
+import {
+  formatCurrency,
+  formatDisplayDate,
+  toISODateString,
+  toMonthKey,
+} from '@/lib/formatters';
+import { LoanPaymentUndoPayload, useFinanceStore } from '@/store';
+import { useAppTheme } from '@/theme';
+import { Loan } from '@/types';
+
+function getGreeting(hour: number): string {
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+export default function HomeScreen() {
+  const router = useRouter();
+  const { colors, typography, spacing, radii, shadows, minTouchTarget } =
+    useAppTheme();
+
+  const settings = useFinanceStore((s) => s.settings);
+  const buckets = useFinanceStore((s) => s.buckets);
+  const categories = useFinanceStore((s) => s.categories);
+  const incomeStreams = useFinanceStore((s) => s.incomeStreams);
+  const incomes = useFinanceStore((s) => s.incomes);
+  const expenses = useFinanceStore((s) => s.expenses);
+  const bucketTransfers = useFinanceStore((s) => s.bucketTransfers);
+  const goals = useFinanceStore((s) => s.goals);
+  const loans = useFinanceStore((s) => s.loans);
+  const confirmSalaryStream = useFinanceStore((s) => s.confirmSalaryStream);
+  const markLoanEmiPaid = useFinanceStore((s) => s.markLoanEmiPaid);
+  const undoLoanPayment = useFinanceStore((s) => s.undoLoanPayment);
+  const lastAutoPostedCount = useFinanceStore((s) => s.lastAutoPostedCount);
+  const clearAutoPostedNotice = useFinanceStore(
+    (s) => s.clearAutoPostedNotice
+  );
+
+  const [fabOpen, setFabOpen] = useState(false);
+  const [incomeSheetOpen, setIncomeSheetOpen] = useState(false);
+  const [gigSheetOpen, setGigSheetOpen] = useState(false);
+  const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
+  const [payingLoan, setPayingLoan] = useState<Loan | null>(null);
+  const [loanUndoPayload, setLoanUndoPayload] =
+    useState<LoanPaymentUndoPayload | null>(null);
+  const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
+
+  const now = useMemo(() => new Date(), []);
+  const currentMonthKey = toMonthKey(toISODateString(now));
+  const greeting = getGreeting(now.getHours());
+
+  const bucketSummaries = useMemo(
+    () =>
+      computeMonthBucketSummaries({
+        buckets,
+        incomes,
+        expenses,
+        transfers: bucketTransfers,
+        monthKey: currentMonthKey,
+      }),
+    [buckets, incomes, expenses, bucketTransfers, currentMonthKey]
+  );
+
+  const monthStats = useMemo(() => {
+    const monthIncomes = incomes.filter(
+      (i) => toMonthKey(i.date) === currentMonthKey
+    );
+    const monthExpenses = expenses.filter(
+      (e) => toMonthKey(e.date) === currentMonthKey
+    );
+
+    let stableIncomePaise = 0;
+    let variableIncomePaise = 0;
+    for (const inc of monthIncomes) {
+      const stable = inc.isStable ?? inc.source === 'salary';
+      if (stable) {
+        stableIncomePaise += inc.amountPaise;
+      } else {
+        variableIncomePaise += inc.amountPaise;
+      }
+    }
+
+    const totalIncomePaise = stableIncomePaise + variableIncomePaise;
+    const totalSpentPaise = monthExpenses.reduce(
+      (sum, e) => sum + e.amountPaise,
+      0
+    );
+
+    const activeLoans = loans.filter((l) => l.outstandingPaise > 0);
+    const totalEmiDuePaise = activeLoans.reduce((sum, l) => sum + l.emiPaise, 0);
+    const emiBucket = bucketSummaries.find((b) => b.type === 'emis');
+    const emiFundedPaise = emiBucket?.allocatedPaise ?? 0;
+
+    const upcomingLoans = [...activeLoans]
+      .filter((l) => l.lastPaidMonth !== currentMonthKey)
+      .map((l) => {
+        const dueStatus = getLoanDueStatus(l, now);
+        return {
+          ...l,
+          dueStatus,
+          sortOrder:
+            dueStatus.status === 'overdue'
+              ? -dueStatus.daysOverdue
+              : dueStatus.daysLeft,
+        };
+      })
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .slice(0, 3);
+
+    const nextDue = upcomingLoans[0];
+    const nextDueDateLabel = nextDue
+      ? `${nextDue.dueDay} ${now.toLocaleDateString('en-IN', {
+          month: 'short',
+        })}`
+      : undefined;
+
+    const emiStatus = getEmiFundingStatus({
+      totalEmiDuePaise,
+      emiFundedPaise,
+      stableIncomePaise:
+        stableIncomePaise > 0
+          ? stableIncomePaise
+          : settings.defaultMonthlyIncomePaise,
+      nextDueDateLabel,
+    });
+
+    return {
+      stableIncomePaise,
+      variableIncomePaise,
+      totalIncomePaise,
+      totalSpentPaise,
+      availablePaise: totalIncomePaise - totalSpentPaise,
+      emiStatus,
+      upcomingLoans,
+    };
+  }, [
+    incomes,
+    expenses,
+    loans,
+    bucketSummaries,
+    currentMonthKey,
+    now,
+    settings.defaultMonthlyIncomePaise,
+  ]);
+
+  // Salary arrival prompt when credit day has passed and not yet confirmed this month
+  const pendingSalaryStream = useMemo(() => {
+    const dayOfMonth = now.getDate();
+    return incomeStreams.find(
+      (s) =>
+        s.active &&
+        s.type === 'salary' &&
+        (s.creditDayOfMonth ?? 1) <= dayOfMonth &&
+        s.lastConfirmedMonth !== currentMonthKey
+    );
+  }, [incomeStreams, now, currentMonthKey]);
+
+  const recentActivity = useMemo(() => {
+    const categoryMap = new Map(categories.map((c) => [c.id, c]));
+    const bucketMap = new Map(buckets.map((b) => [b.id, b]));
+
+    const incomeItems = incomes.map((inc) => ({
+      id: inc.id,
+      sortKey: `${inc.date}-${inc.createdAt}`,
+      title:
+        inc.note ||
+        (inc.source === 'gig'
+          ? `${inc.gigDetails?.platform ?? 'Gig'} delivery`
+          : `${inc.source.charAt(0).toUpperCase()}${inc.source.slice(1)}`),
+      subtitle: `${
+        inc.isStable ?? inc.source === 'salary' ? 'Stable' : 'Variable'
+      } • ${formatDisplayDate(inc.date)}`,
+      amountPaise: inc.amountPaise,
+      type: 'income' as const,
+      icon:
+        inc.source === 'gig'
+          ? 'bike'
+          : inc.source === 'gift'
+          ? 'gift'
+          : 'briefcase',
+      color: colors.success,
+    }));
+
+    const expenseItems = expenses.map((exp) => {
+      const cat = categoryMap.get(exp.categoryId);
+      const bucket = bucketMap.get(exp.bucketId);
+      return {
+        id: exp.id,
+        sortKey: `${exp.date}-${exp.createdAt}`,
+        title: exp.note || cat?.name || 'Expense',
+        subtitle: `${bucket?.name ?? 'Bucket'} • ${formatDisplayDate(exp.date)}`,
+        amountPaise: exp.amountPaise,
+        type: 'expense' as const,
+        icon: cat?.icon ?? 'wallet',
+        color: bucket?.color ?? colors.primary,
+      };
+    });
+
+    return [...incomeItems, ...expenseItems]
+      .sort((a, b) => b.sortKey.localeCompare(a.sortKey))
+      .slice(0, 5);
+  }, [incomes, expenses, categories, buckets, colors]);
+
+  const remainingRatio =
+    monthStats.totalIncomePaise > 0
+      ? Math.max(
+          0,
+          Math.min(1, monthStats.availablePaise / monthStats.totalIncomePaise)
+        )
+      : 0;
+
+  const handleConfirmSalary = async () => {
+    if (!pendingSalaryStream) return;
+    const entry = await confirmSalaryStream(pendingSalaryStream.id);
+    if (entry) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setSnackbarMessage(
+        `Confirmed ${pendingSalaryStream.name} (${formatCurrency(
+          entry.amountPaise
+        )})`
+      );
+    }
+  };
+
+  return (
+    <SafeAreaView
+      edges={['top']}
+      style={[styles.safeArea, { backgroundColor: colors.background }]}
+    >
+      <ScrollView
+        contentContainerStyle={{
+          paddingHorizontal: spacing.xl,
+          paddingTop: spacing.md,
+          paddingBottom: 110,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <View>
+            <Text style={[typography.caption, { color: colors.muted }]}>
+              BUDGETO
+            </Text>
+            <Text style={[typography.title, { color: colors.text, marginTop: 2 }]}>
+              {greeting}, {settings.userName || 'Anand'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => router.push('/settings')}
+            accessibilityRole="button"
+            accessibilityLabel="Open settings"
+            style={[
+              styles.profileButton,
+              {
+                minWidth: minTouchTarget,
+                minHeight: minTouchTarget,
+                borderRadius: radii.pill,
+                backgroundColor: colors.card,
+                borderWidth: 1,
+                borderColor: colors.border,
+              },
+            ]}
+          >
+            <User size={20} color={colors.text} />
+          </Pressable>
+        </View>
+
+        {/* Salary Arrival Prompt */}
+        {pendingSalaryStream ? (
+          <Card
+            style={{
+              marginTop: spacing.lg,
+              backgroundColor: colors.successSoft,
+              borderColor: colors.success,
+              borderWidth: 1,
+            }}
+          >
+            <View style={styles.salaryPromptRow}>
+              <CheckCircle2 size={20} color={colors.success} />
+              <View style={{ flex: 1, marginLeft: spacing.md }}>
+                <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                  Did your salary arrive?
+                </Text>
+                <Text style={[typography.caption, { color: colors.muted }]}>
+                  {pendingSalaryStream.name} •{' '}
+                  {formatCurrency(pendingSalaryStream.defaultAmountPaise)}
+                </Text>
+              </View>
+              <Button
+                label="Confirm"
+                variant="primary"
+                onPress={handleConfirmSalary}
+              />
+            </View>
+          </Card>
+        ) : null}
+
+        {/* Hero Balance Card */}
+        <Card gradient style={{ marginTop: spacing.lg }}>
+          <View style={styles.heroTop}>
+            <View style={{ flex: 1 }}>
+              <Text
+                style={[
+                  typography.caption,
+                  { color: 'rgba(255,255,255,0.82)', letterSpacing: 0.3 },
+                ]}
+              >
+                AVAILABLE THIS MONTH
+              </Text>
+              <AmountText
+                amountPaise={monthStats.availablePaise}
+                variant="display"
+                color={colors.white}
+                animate
+                style={{ marginTop: spacing.xs }}
+              />
+            </View>
+            <ProgressRing
+              progress={remainingRatio}
+              size={60}
+              strokeWidth={6}
+              color={colors.white}
+              trackColor="rgba(255,255,255,0.24)"
+              centerContent={
+                <Text style={[typography.caption, { color: colors.white }]}>
+                  {Math.round(remainingRatio * 100)}%
+                </Text>
+              }
+              accessibilityLabel="Monthly remaining budget ring"
+            />
+          </View>
+
+          <View
+            style={[
+              styles.heroStatsRow,
+              {
+                marginTop: spacing.xl,
+                paddingTop: spacing.md,
+                borderTopWidth: 1,
+                borderTopColor: 'rgba(255,255,255,0.2)',
+              },
+            ]}
+          >
+            <View style={styles.heroStat}>
+              <Text style={[typography.caption, { color: 'rgba(255,255,255,0.78)' }]}>
+                Stable income
+              </Text>
+              <AmountText
+                amountPaise={monthStats.stableIncomePaise}
+                variant="bodySemibold"
+                color={colors.white}
+                compact
+                style={{ marginTop: 2 }}
+              />
+            </View>
+            <View style={styles.heroStat}>
+              <Text style={[typography.caption, { color: 'rgba(255,255,255,0.78)' }]}>
+                Variable income
+              </Text>
+              <AmountText
+                amountPaise={monthStats.variableIncomePaise}
+                variant="bodySemibold"
+                color={colors.white}
+                compact
+                style={{ marginTop: 2 }}
+              />
+            </View>
+            <View style={styles.heroStat}>
+              <Text style={[typography.caption, { color: 'rgba(255,255,255,0.78)' }]}>
+                EMIs due
+              </Text>
+              <AmountText
+                amountPaise={monthStats.emiStatus.totalEmiDuePaise}
+                variant="bodySemibold"
+                color={colors.white}
+                compact
+                style={{ marginTop: 2 }}
+              />
+            </View>
+          </View>
+        </Card>
+
+        {/* EMI Funding Status & High Debt Warning */}
+        {monthStats.emiStatus.totalEmiDuePaise > 0 ? (
+          <Card
+            style={{
+              marginTop: spacing.md,
+              backgroundColor: monthStats.emiStatus.highDebtLoad
+                ? colors.dangerSoft
+                : colors.emisSoft,
+              borderColor: monthStats.emiStatus.highDebtLoad
+                ? colors.danger
+                : colors.emis,
+              borderWidth: 1,
+              padding: spacing.lg,
+            }}
+          >
+            <View style={styles.emiStatusRow}>
+              <AlertTriangle
+                size={18}
+                color={
+                  monthStats.emiStatus.highDebtLoad
+                    ? colors.danger
+                    : colors.emis
+                }
+              />
+              <View style={{ flex: 1, marginLeft: spacing.sm }}>
+                <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                  {monthStats.emiStatus.message}
+                </Text>
+                {monthStats.emiStatus.highDebtLoad ? (
+                  <Pressable onPress={() => router.push('/loans')}>
+                    <Text
+                      style={[
+                        typography.caption,
+                        { color: colors.danger, marginTop: 2 },
+                      ]}
+                    >
+                      High debt load (&gt;40% of stable income). Tap to open Debt
+                      Payoff Planner →
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          </Card>
+        ) : null}
+
+        {/* Upcoming EMIs */}
+        <View style={[styles.sectionHeader, { marginTop: spacing.xxl }]}>
+          <Text style={[typography.heading, { color: colors.text }]}>
+            Upcoming EMIs
+          </Text>
+          <Pressable
+            onPress={() => router.push('/loans')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Manage loans and EMIs"
+          >
+            <Text style={[typography.caption, { color: colors.primary }]}>
+              {monthStats.upcomingLoans.length > 0 ? 'Manage all' : 'Add loan'}
+            </Text>
+          </Pressable>
+        </View>
+
+        {monthStats.upcomingLoans.length > 0 ? (
+          <Card style={{ marginTop: spacing.md, gap: spacing.md }}>
+            {monthStats.upcomingLoans.map((loan) => (
+              <View key={loan.id} style={styles.emiRow}>
+                <Pressable
+                  onPress={() =>
+                    router.push({ pathname: '/loan/[id]', params: { id: loan.id } })
+                  }
+                  style={{ flex: 1 }}
+                >
+                  <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                    {loan.name}
+                  </Text>
+                  <Text
+                    style={[
+                      typography.caption,
+                      {
+                        color:
+                          loan.dueStatus.status === 'overdue'
+                            ? colors.danger
+                            : colors.muted,
+                      },
+                    ]}
+                  >
+                    {loan.dueStatus.status === 'overdue'
+                      ? `Overdue by ${loan.dueStatus.daysOverdue}d`
+                      : loan.dueStatus.daysLeft === 0
+                      ? 'Due today'
+                      : `Due in ${loan.dueStatus.daysLeft} day${
+                          loan.dueStatus.daysLeft === 1 ? '' : 's'
+                        }`}{' '}
+                    • {formatDisplayDate(loan.dueStatus.dueDateIso)}
+                  </Text>
+                </Pressable>
+                <AmountText
+                  amountPaise={loan.emiPaise}
+                  variant="bodySemibold"
+                  color={
+                    loan.dueStatus.status === 'overdue'
+                      ? colors.danger
+                      : colors.emis
+                  }
+                />
+                <Pressable
+                  onPress={async () => {
+                    const undo = await markLoanEmiPaid({ loanId: loan.id });
+                    if (undo) {
+                      void Haptics.notificationAsync(
+                        Haptics.NotificationFeedbackType.Success
+                      );
+                      setLoanUndoPayload(undo);
+                      setSnackbarMessage(`Marked ${loan.name} EMI paid`);
+                    }
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Mark ${loan.name} paid`}
+                  style={[
+                    styles.markPaidBtn,
+                    {
+                      backgroundColor: colors.emisSoft,
+                      borderRadius: radii.pill,
+                      marginLeft: spacing.sm,
+                      minHeight: 36,
+                    },
+                  ]}
+                >
+                  <Text style={[typography.caption, { color: colors.emis }]}>
+                    Mark paid
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
+          </Card>
+        ) : (
+          <Card onPress={() => router.push('/loans')} style={{ marginTop: spacing.md }}>
+            <Text style={[typography.body, { color: colors.muted }]}>
+              No EMIs due this month. Tap to view your Loans & Debt Payoff
+              Planner.
+            </Text>
+          </Card>
+        )}
+
+        {/* 5 Buckets Horizontal Carousel */}
+        <View style={[styles.sectionHeader, { marginTop: spacing.xxl }]}>
+          <Text style={[typography.heading, { color: colors.text }]}>
+            Your Buckets
+          </Text>
+          <Pressable
+            onPress={() => router.push('/(tabs)/budget')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Manage all buckets"
+          >
+            <Text style={[typography.caption, { color: colors.primary }]}>
+              Manage
+            </Text>
+          </Pressable>
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ gap: spacing.sm, paddingTop: spacing.md }}
+        >
+          {bucketSummaries.map((bucket) => (
+            <View key={bucket.bucketId} style={{ width: 126 }}>
+              <BucketCard
+                name={bucket.name}
+                icon={bucket.icon}
+                color={bucket.color}
+                allocatedPaise={bucket.allocatedPaise}
+                spentPaise={bucket.spentPaise}
+                compact
+                onPress={() => router.push(`/bucket/${bucket.bucketId}`)}
+              />
+            </View>
+          ))}
+        </ScrollView>
+
+        {/* Goals Carousel */}
+        <View style={[styles.sectionHeader, { marginTop: spacing.xxl }]}>
+          <Text style={[typography.heading, { color: colors.text }]}>Goals</Text>
+          <Pressable
+            onPress={() => router.push('/(tabs)/goals')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="See all goals"
+          >
+            <Text style={[typography.caption, { color: colors.primary }]}>
+              See all
+            </Text>
+          </Pressable>
+        </View>
+
+        {goals.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: spacing.md, paddingTop: spacing.md }}
+          >
+            {goals.map((goal) => (
+              <GoalCard
+                key={goal.id}
+                name={goal.name}
+                icon={goal.icon}
+                savedPaise={goal.savedPaise}
+                targetPaise={goal.targetPaise}
+                status={
+                  goal.isCompleted
+                    ? 'completed'
+                    : goal.savedPaise >= goal.targetPaise * 0.5
+                    ? 'on_track'
+                    : 'behind'
+                }
+                width={196}
+                onPress={() => router.push(`/goal/${goal.id}`)}
+              />
+            ))}
+          </ScrollView>
+        ) : (
+          <Card style={{ marginTop: spacing.md }}>
+            <EmptyState
+              title="No goals yet"
+              description="Goal creation & priority auto-funding arrive in Milestone 6, or enable Demo Mode in Settings."
+            />
+          </Card>
+        )}
+
+        {/* Recent Activity */}
+        <View style={[styles.sectionHeader, { marginTop: spacing.xxl }]}>
+          <Text style={[typography.heading, { color: colors.text }]}>
+            Recent activity
+          </Text>
+          <Pressable
+            onPress={() => router.push('/expenses')}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="See all transactions"
+          >
+            <Text style={[typography.caption, { color: colors.primary }]}>
+              See all
+            </Text>
+          </Pressable>
+        </View>
+
+        {recentActivity.length > 0 ? (
+          <Card style={{ marginTop: spacing.md, paddingVertical: spacing.sm }}>
+            {recentActivity.map((item) => (
+              <TransactionRow
+                key={item.id}
+                title={item.title}
+                subtitle={item.subtitle}
+                amountPaise={item.amountPaise}
+                type={item.type}
+                icon={item.icon}
+                color={item.color}
+              />
+            ))}
+          </Card>
+        ) : (
+          <Card style={{ marginTop: spacing.md }}>
+            <EmptyState
+              title="No transactions yet"
+              description="Tap the + button below to add income or delivery earnings."
+            />
+          </Card>
+        )}
+      </ScrollView>
+
+      {/* Section 15 Floating "+" Speed Dial */}
+      {fabOpen ? (
+        <View style={styles.fabMenu}>
+          <FabOption
+            label="Add income"
+            icon={<ArrowDownLeft size={18} color={colors.success} />}
+            onPress={() => {
+              setFabOpen(false);
+              setIncomeSheetOpen(true);
+            }}
+          />
+          <FabOption
+            label="Add delivery earnings"
+            icon={<Bike size={18} color={colors.primary} />}
+            onPress={() => {
+              setFabOpen(false);
+              setGigSheetOpen(true);
+            }}
+          />
+          <FabOption
+            label="Add expense"
+            icon={<ArrowUpRight size={18} color={colors.danger} />}
+            onPress={() => {
+              setFabOpen(false);
+              setExpenseSheetOpen(true);
+            }}
+          />
+          <FabOption
+            label="Add trade"
+            icon={<CandlestickChart size={18} color={colors.trading} />}
+            onPress={() => {
+              setFabOpen(false);
+              setSnackbarMessage('Trades journal arrives in Milestone 7');
+            }}
+          />
+          <FabOption
+            label="Pay EMI"
+            icon={<CreditCard size={18} color={colors.emis} />}
+            onPress={() => {
+              setFabOpen(false);
+              const nextLoan = monthStats.upcomingLoans[0] ?? loans[0];
+              if (nextLoan) {
+                setPayingLoan(nextLoan);
+              } else {
+                router.push('/loans');
+              }
+            }}
+          />
+        </View>
+      ) : null}
+
+      <Pressable
+        onPress={() => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          setFabOpen((prev) => !prev);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={fabOpen ? 'Close quick actions' : 'Open quick actions'}
+        style={[
+          styles.fab,
+          shadows.floating,
+          { backgroundColor: colors.primary },
+        ]}
+      >
+        {fabOpen ? (
+          <X size={24} color={colors.white} />
+        ) : (
+          <Plus size={26} color={colors.white} />
+        )}
+      </Pressable>
+
+      <AddIncomeSheet
+        visible={incomeSheetOpen}
+        onClose={() => setIncomeSheetOpen(false)}
+        onSaved={(amt) =>
+          setSnackbarMessage(`Added & split ${formatCurrency(amt)}`)
+        }
+      />
+
+      <AddGigSheet
+        visible={gigSheetOpen}
+        onClose={() => setGigSheetOpen(false)}
+        onSaved={(net) =>
+          setSnackbarMessage(`Logged ${formatCurrency(net)} net delivery profit`)
+        }
+      />
+
+      <QuickAddExpenseSheet
+        visible={expenseSheetOpen}
+        onClose={() => setExpenseSheetOpen(false)}
+        onSaved={(msg) => setSnackbarMessage(msg)}
+      />
+
+      <PayEmiSheet
+        visible={payingLoan !== null}
+        onClose={() => setPayingLoan(null)}
+        loan={payingLoan}
+        onPaid={(msg, undo) => {
+          setLoanUndoPayload(undo);
+          setSnackbarMessage(msg);
+        }}
+      />
+
+      <Snackbar
+        visible={snackbarMessage !== null || lastAutoPostedCount > 0}
+        message={
+          snackbarMessage ??
+          `Auto-logged ${lastAutoPostedCount} recurring expense${
+            lastAutoPostedCount === 1 ? '' : 's'
+          }`
+        }
+        durationMs={loanUndoPayload ? 10000 : 4000}
+        actionLabel={loanUndoPayload ? 'Undo' : undefined}
+        onAction={
+          loanUndoPayload
+            ? () => {
+                void undoLoanPayment(loanUndoPayload);
+                setLoanUndoPayload(null);
+              }
+            : undefined
+        }
+        onDismiss={() => {
+          setSnackbarMessage(null);
+          setLoanUndoPayload(null);
+          if (lastAutoPostedCount > 0) {
+            clearAutoPostedNotice();
+          }
+        }}
+        tone="success"
+      />
+    </SafeAreaView>
+  );
+}
+
+function FabOption({
+  label,
+  icon,
+  onPress,
+}: {
+  label: string;
+  icon: React.ReactNode;
+  onPress: () => void;
+}) {
+  const { colors, typography, radii, shadows, minTouchTarget } = useAppTheme();
+
+  return (
+    <Pressable
+      onPress={() => {
+        void Haptics.selectionAsync();
+        onPress();
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={[
+        styles.fabMenuItem,
+        shadows.card,
+        {
+          backgroundColor: colors.card,
+          borderRadius: radii.pill,
+          borderColor: colors.border,
+          borderWidth: 1,
+          minHeight: minTouchTarget,
+        },
+      ]}
+    >
+      {icon}
+      <Text style={[typography.bodyMedium, { color: colors.text, marginLeft: 8 }]}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  profileButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  salaryPromptRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  heroTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  heroStatsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  heroStat: {
+    flex: 1,
+  },
+  emiStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  emiRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  markPaidBtn: {
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  fab: {
+    position: 'absolute',
+    right: 20,
+    bottom: 20,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fabMenu: {
+    position: 'absolute',
+    right: 20,
+    bottom: 90,
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  fabMenuItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+});
