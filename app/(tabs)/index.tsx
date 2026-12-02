@@ -31,7 +31,9 @@ import {
   Button,
   Card,
   EmptyState,
+  GlassSurface,
   GoalCard,
+  LuxuryCanvas,
   Snackbar,
   TransactionRow,
 } from '@/components';
@@ -296,7 +298,7 @@ export default function HomeScreen() {
   const userInitial = (settings.userName || 'A').charAt(0).toUpperCase();
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <LuxuryCanvas>
       <ScrollView
         contentContainerStyle={{ paddingBottom: 120 }}
         showsVerticalScrollIndicator={false}
@@ -379,7 +381,12 @@ export default function HomeScreen() {
                 />
 
                 {/* Frosted Trend Pill */}
-                <View style={styles.frostedTrendPill}>
+                <GlassSurface
+                  tone="hero"
+                  borderRadius={999}
+                  style={{ marginTop: 12 }}
+                  contentStyle={styles.frostedTrendPillInner}
+                >
                   <TrendingUp size={13} color={colors.periwinkle} />
                   <Text
                     style={[
@@ -390,13 +397,18 @@ export default function HomeScreen() {
                     Stable {formatCurrency(monthStats.stableIncomePaise)} •
                     Variable {formatCurrency(monthStats.variableIncomePaise)}
                   </Text>
-                </View>
+                </GlassSurface>
               </View>
 
               {/* Layered Glass Mini Card Stack */}
               <View style={styles.cardStack}>
                 <View style={styles.stackLayerBack} />
-                <View style={styles.stackLayerFront}>
+                <GlassSurface
+                  tone="hero"
+                  borderRadius={20}
+                  style={{ width: '100%' }}
+                  contentStyle={styles.stackLayerFrontInner}
+                >
                   <View>
                     <Text
                       style={[
@@ -445,7 +457,7 @@ export default function HomeScreen() {
                       style={{ marginTop: 2 }}
                     />
                   </View>
-                </View>
+                </GlassSurface>
               </View>
             </View>
           </SafeAreaView>
@@ -655,7 +667,8 @@ export default function HomeScreen() {
               </View>
 
               {monthStats.upcomingLoans.length > 0 ? (
-                <Card style={{ marginTop: spacing.md, gap: spacing.md }}>
+                <Card glass style={{ marginTop: spacing.md }}>
+                  <View style={{ gap: spacing.md }}>
                   {monthStats.upcomingLoans.map((loan) => (
                     <View key={loan.id} style={styles.emiRow}>
                       <Pressable
@@ -732,9 +745,11 @@ export default function HomeScreen() {
                       </Pressable>
                     </View>
                   ))}
+                  </View>
                 </Card>
               ) : (
                 <Card
+                  glass
                   onPress={() => router.push('/loans')}
                   style={{ marginTop: spacing.md }}
                 >
@@ -789,7 +804,7 @@ export default function HomeScreen() {
               ))}
             </ScrollView>
           ) : (
-            <Card style={{ marginTop: spacing.md }}>
+            <Card glass style={{ marginTop: spacing.md }}>
               <EmptyState
                 title="No goals yet"
                 description="Goal creation & priority auto-funding arrive in Milestone 6, or enable Demo Mode in Settings."
@@ -815,7 +830,7 @@ export default function HomeScreen() {
           </View>
 
           {recentActivity.length > 0 ? (
-            <Card style={{ marginTop: spacing.md, paddingVertical: spacing.sm }}>
+            <Card glass padded={false} style={{ marginTop: spacing.md, paddingHorizontal: spacing.xl, paddingVertical: spacing.sm }}>
               {recentActivity.map((item) => (
                 <TransactionRow
                   key={item.id}
@@ -829,7 +844,7 @@ export default function HomeScreen() {
               ))}
             </Card>
           ) : (
-            <Card style={{ marginTop: spacing.md }}>
+            <Card glass style={{ marginTop: spacing.md }}>
               <EmptyState
                 title="No transactions yet"
                 description="Tap Add money or the + button to log your first entry."
@@ -995,7 +1010,7 @@ export default function HomeScreen() {
         }}
         tone="success"
       />
-    </View>
+    </LuxuryCanvas>
   );
 }
 
@@ -1039,9 +1054,6 @@ function FabOption({
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   heroShell: {
     borderBottomLeftRadius: 32,
     borderBottomRightRadius: 32,
@@ -1080,16 +1092,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 18,
   },
-  frostedTrendPill: {
+  frostedTrendPillInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderColor: 'rgba(255,255,255,0.22)',
-    borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 6,
-    borderRadius: 999,
-    marginTop: 12,
   },
   cardStack: {
     marginTop: 22,
@@ -1102,14 +1109,9 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 18,
     backgroundColor: 'rgba(255,255,255,0.12)',
   },
-  stackLayerFront: {
-    width: '100%',
+  stackLayerFrontInner: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255,255,255,0.16)',
-    borderColor: 'rgba(255,255,255,0.24)',
-    borderWidth: 1,
-    borderRadius: 20,
     paddingHorizontal: 18,
     paddingVertical: 14,
   },

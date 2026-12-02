@@ -19,7 +19,9 @@ import {
   Card,
   DonutChart,
   GlassBubbles,
+  GlassSurface,
   IconBadge,
+  LuxuryCanvas,
   SegmentedControl,
   Snackbar,
 } from '@/components';
@@ -101,7 +103,7 @@ export default function BudgetScreen() {
   const { needs, wants, savings } = settings.splitRatio;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <LuxuryCanvas>
       <ScrollView
         contentContainerStyle={{ paddingBottom: 110 }}
         showsVerticalScrollIndicator={false}
@@ -136,7 +138,11 @@ export default function BudgetScreen() {
                   </Text>
                 </View>
 
-                <View style={styles.allocatedPill}>
+                <GlassSurface
+                  tone="hero"
+                  borderRadius={999}
+                  contentStyle={styles.allocatedPillInner}
+                >
                   <Text
                     style={[
                       typography.caption,
@@ -151,7 +157,7 @@ export default function BudgetScreen() {
                     color={colors.white}
                     compact
                   />
-                </View>
+                </GlassSurface>
               </View>
 
               <View style={{ marginTop: spacing.lg }}>
@@ -283,7 +289,7 @@ export default function BudgetScreen() {
           {settings.enabledModules.gigWork ||
           gigSummary.entryCount > 0 ||
           incomeStreams.some((s) => s.active && s.type === 'gig') ? (
-            <Card style={{ marginTop: spacing.md }}>
+            <Card glass style={{ marginTop: spacing.md }}>
               <View style={styles.sectionHeader}>
                 <View style={styles.titleWithIcon}>
                   <Bike size={18} color={colors.primary} />
@@ -398,7 +404,7 @@ export default function BudgetScreen() {
 
           {/* Income Streams List */}
           {incomeStreams.length > 0 ? (
-            <Card style={{ marginTop: spacing.lg }}>
+            <Card glass style={{ marginTop: spacing.lg }}>
               <Text style={[typography.heading, { color: colors.text }]}>
                 Income Streams
               </Text>
@@ -484,14 +490,11 @@ export default function BudgetScreen() {
         onDismiss={() => setToast(null)}
         tone="success"
       />
-    </View>
+    </LuxuryCanvas>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   heroHeader: {
     borderBottomLeftRadius: 32,
     borderBottomRightRadius: 32,
@@ -502,15 +505,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  allocatedPill: {
+  allocatedPillInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderColor: 'rgba(255,255,255,0.22)',
-    borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 999,
   },
   actionsRow: {
     flexDirection: 'row',
