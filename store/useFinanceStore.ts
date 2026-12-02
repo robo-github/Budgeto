@@ -21,6 +21,7 @@ import {
   getLocalFinanceRepository,
 } from '@/repositories';
 import {
+  AppDataSnapshot,
   Bucket,
   BucketTransfer,
   Category,
@@ -108,6 +109,7 @@ interface FinanceStoreState {
   completeOnboarding: () => Promise<void>;
   updateSettings: (partial: Partial<UserSettings>) => Promise<void>;
   toggleDemoData: (enabled: boolean) => Promise<void>;
+  importSnapshotData: (snapshot: AppDataSnapshot) => Promise<void>;
   resetAllData: () => Promise<void>;
 
   computeSmartSplitForIncome: (params: {
@@ -534,6 +536,34 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           isBusy: false,
         });
       }
+    } catch (error) {
+      set({ isBusy: false });
+      throw error;
+    }
+  },
+
+  importSnapshotData: async (snapshot) => {
+    set({ isBusy: true });
+    try {
+      const repo = await getLocalFinanceRepository();
+      await repo.importSnapshot(snapshot);
+      const reloaded = await repo.loadSnapshot();
+      set({
+        settings: reloaded.settings,
+        buckets: reloaded.buckets,
+        categories: reloaded.categories,
+        incomeStreams: reloaded.incomeStreams,
+        incomes: reloaded.incomes,
+        expenses: reloaded.expenses,
+        bucketTransfers: reloaded.bucketTransfers,
+        goals: reloaded.goals,
+        goalContributions: reloaded.goalContributions,
+        recurringExpenses: reloaded.recurringExpenses,
+        loans: reloaded.loans,
+        trades: reloaded.trades ?? [],
+        holdings: reloaded.holdings ?? [],
+        isBusy: false,
+      });
     } catch (error) {
       set({ isBusy: false });
       throw error;

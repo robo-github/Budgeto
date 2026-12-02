@@ -1,6 +1,8 @@
+import * as LocalAuthentication from 'expo-local-authentication';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -13,6 +15,7 @@ import {
   Card,
   Chip,
   ConfirmDialog,
+  LuxuryCanvas,
   SegmentedControl,
   Slider,
   Snackbar,
@@ -22,13 +25,27 @@ import { ManageStreamsSheet } from '@/features/income';
 import { rebalanceCustomRatio } from '@/lib/calculations';
 import { BUDGET_PRESETS } from '@/lib/constants';
 import {
+  exportJsonBackup,
+  pickAndValidateJsonBackup,
+} from '@/lib/export/backup';
+import {
   formatIndianIntegerString,
   paiseToRupees,
   parseRupeeInputToPaise,
 } from '@/lib/formatters';
+import {
+  requestNotificationPermissions,
+  syncRollingNotifications,
+} from '@/lib/notifications';
+import { getLocalFinanceRepository } from '@/repositories';
 import { useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
-import { IncomeType, SplitRatio, ThemeMode } from '@/types';
+import {
+  IncomeType,
+  NotificationSettings,
+  SplitRatio,
+  ThemeMode,
+} from '@/types';
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -37,9 +54,11 @@ export default function SettingsScreen() {
   const settings = useFinanceStore((s) => s.settings);
   const incomeStreams = useFinanceStore((s) => s.incomeStreams);
   const loans = useFinanceStore((s) => s.loans);
+  const holdings = useFinanceStore((s) => s.holdings);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const toggleModule = useFinanceStore((s) => s.toggleModule);
   const toggleDemoData = useFinanceStore((s) => s.toggleDemoData);
+  const importSnapshotData = useFinanceStore((s) => s.importSnapshotData);
   const resetOnboardingDraftFromSettings = useFinanceStore(
     (s) => s.resetOnboardingDraftFromSettings
   );
@@ -52,6 +71,7 @@ export default function SettingsScreen() {
   );
   const [ratioDraft, setRatioDraft] = useState<SplitRatio>(settings.splitRatio);
   const [streamsSheetOpen, setStreamsSheetOpen] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
   const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -121,18 +141,117 @@ export default function SettingsScreen() {
     router.replace('/(onboarding)/welcome');
   };
 
+  const handleToggleNotification = async (
+    key: keyof NotificationSettings,
+    nextVal: boolean
+  ) => {
+    if (nextVal && Platform.OS !== 'web') {
+      const granted = await requestNotificationPermissions();
+      if (!granted) {
+        setToast('Enable notification permissions in system settings');
+        return;
+      }
+    }
+    const nextNotifs: NotificationSettings = {
+      ...settings.notifications,
+      [key]: nextVal,
+    };
+    await updateSettings({ notifications: nextNotifs });
+    const count = await syncRollingNotifications({
+      settings: { ...settings, notifications: nextNotifs },
+      loans,
+      incomeStreams,
+      holdings,
+      requestPermissionIfNeeded: nextVal,
+    });
+    setToast(
+      nextVal
+        ? count > 0
+          ? `Reminder enabled (${count} scheduled)`
+          : 'Reminder preference saved'
+        : 'Reminder disabled'
+    );
+  };
+
+  const handleToggleBiometric = async (enabled: boolean) => {
+    if (Platform.OS === 'web') {
+      await updateSettings({ biometricLockEnabled: enabled });
+      setToast('Biometric lock preference saved (applies on mobile devices)');
+      return;
+    }
+    if (enabled) {
+      const hasHardware = await LocalAuthentication.hasHardwareAsync();
+      const enrolled = await LocalAuthentication.isEnrolledAsync();
+      if (!hasHardware || !enrolled) {
+        setToast('No FaceID, Fingerprint, or device PIN enrolled on this device');
+        return;
+      }
+      const verify = await LocalAuthentication.authenticateAsync({
+        promptMessage: 'Verify identity to enable App Lock',
+        disableDeviceFallback: false,
+      });
+      if (!verify.success) {
+        setToast('Verification cancelled');
+        return;
+      }
+    }
+    await updateSettings({ biometricLockEnabled: enabled });
+    setToast(enabled ? 'Biometric app lock enabled' : 'App lock disabled');
+  };
+
+  const handleExportBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const repo = await getLocalFinanceRepository();
+      const snapshot = await repo.loadSnapshot();
+      const ok = await exportJsonBackup(snapshot);
+      setToast(ok ? 'JSON backup exported' : 'Backup prepared');
+    } catch {
+      setToast('Could not export JSON backup');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreBackup = async () => {
+    setBackupBusy(true);
+    try {
+      const picked = await pickAndValidateJsonBackup();
+      if ('canceled' in picked) {
+        return;
+      }
+      if (!picked.ok) {
+        setToast(picked.error);
+        return;
+      }
+      await importSnapshotData(picked.snapshot);
+      const updated = useFinanceStore.getState().settings;
+      setNameInput(updated.userName);
+      setIncomeInput(
+        String(Math.round(paiseToRupees(updated.defaultMonthlyIncomePaise)))
+      );
+      setRatioDraft(updated.splitRatio);
+      setToast('Backup restored successfully');
+    } catch {
+      setToast('Failed to restore backup file');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: colors.background }]}
-      contentContainerStyle={{
-        padding: spacing.xl,
-        gap: spacing.lg,
-        paddingBottom: spacing.xxxl,
-      }}
-      keyboardShouldPersistTaps="handled"
-    >
-      {/* Profile & Income */}
-      <Card>
+    <LuxuryCanvas>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={{
+          padding: spacing.xl,
+          gap: spacing.lg,
+          paddingBottom: spacing.xxxl,
+        }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* Profile & Income */}
+        <Card glass>
         <Text style={[typography.heading, { color: colors.text }]}>
           Profile & Income
         </Text>
@@ -227,7 +346,7 @@ export default function SettingsScreen() {
       </Card>
 
       {/* Budget Ratio */}
-      <Card>
+      <Card glass>
         <Text style={[typography.heading, { color: colors.text }]}>
           Budget Split Ratio
         </Text>
@@ -294,7 +413,7 @@ export default function SettingsScreen() {
       </Card>
 
       {/* Appearance & Currency */}
-      <Card>
+      <Card glass>
         <Text style={[typography.heading, { color: colors.text }]}>
           Appearance
         </Text>
@@ -318,7 +437,7 @@ export default function SettingsScreen() {
       </Card>
 
       {/* Active Features & Streams */}
-      <Card>
+      <Card glass>
         <Text style={[typography.heading, { color: colors.text }]}>
           Active Features & Income
         </Text>
@@ -358,8 +477,87 @@ export default function SettingsScreen() {
         </View>
       </Card>
 
+      {/* Notifications & Reminders */}
+      <Card glass>
+        <Text style={[typography.heading, { color: colors.text }]}>
+          Notifications & Reminders
+        </Text>
+        <Text
+          style={[
+            typography.caption,
+            { color: colors.muted, marginTop: 2, marginBottom: spacing.sm },
+          ]}
+        >
+          Local on-device reminders (no servers or tracking)
+        </Text>
+        <ToggleRow
+          title="EMI, Salary & SIP Reminders"
+          subtitle="Alerts 3 days before EMIs, on due day, salary credit day, and SIP dates"
+          value={settings.notifications.billReminder}
+          onValueChange={(v) => void handleToggleNotification('billReminder', v)}
+        />
+        <ToggleRow
+          title="Daily Expense Check-in (8:30 PM)"
+          subtitle="Quick evening nudge to log today's spending"
+          value={settings.notifications.dailyReminder}
+          onValueChange={(v) => void handleToggleNotification('dailyReminder', v)}
+        />
+        <ToggleRow
+          title="Weekly Money Summary (Sunday)"
+          subtitle="Weekly review prompt for bucket headroom and goals"
+          value={settings.notifications.weeklySummary}
+          onValueChange={(v) => void handleToggleNotification('weeklySummary', v)}
+        />
+      </Card>
+
+      {/* Security & Privacy */}
+      <Card glass>
+        <Text style={[typography.heading, { color: colors.text }]}>
+          Security & Privacy
+        </Text>
+        <View style={{ marginTop: spacing.sm }}>
+          <ToggleRow
+            title="App Lock (Biometrics / PIN)"
+            subtitle="Require FaceID, fingerprint, or passcode when opening Budgeto"
+            value={settings.biometricLockEnabled}
+            onValueChange={(v) => void handleToggleBiometric(v)}
+          />
+        </View>
+      </Card>
+
+      {/* Backup & Restore */}
+      <Card glass>
+        <Text style={[typography.heading, { color: colors.text }]}>
+          Backup & Restore
+        </Text>
+        <Text
+          style={[
+            typography.caption,
+            { color: colors.muted, marginTop: 2, marginBottom: spacing.md },
+          ]}
+        >
+          Export your full offline database as JSON or restore from a saved file
+        </Text>
+        <View style={{ gap: spacing.sm }}>
+          <Button
+            label="Export JSON Backup"
+            variant="secondary"
+            loading={backupBusy}
+            fullWidth
+            onPress={() => void handleExportBackup()}
+          />
+          <Button
+            label="Restore from JSON Backup"
+            variant="secondary"
+            loading={backupBusy}
+            fullWidth
+            onPress={() => void handleRestoreBackup()}
+          />
+        </View>
+      </Card>
+
       {/* Demo Data & Onboarding */}
-      <Card>
+      <Card glass>
         <Text style={[typography.heading, { color: colors.text }]}>
           Sample Data & Setup
         </Text>
@@ -383,7 +581,7 @@ export default function SettingsScreen() {
       </Card>
 
       {/* Danger Zone */}
-      <Card>
+      <Card glass>
         <Text style={[typography.heading, { color: colors.danger }]}>
           Reset Data
         </Text>
@@ -437,7 +635,8 @@ export default function SettingsScreen() {
         onDismiss={() => setToast(null)}
         tone="success"
       />
-    </ScrollView>
+      </ScrollView>
+    </LuxuryCanvas>
   );
 }
 
