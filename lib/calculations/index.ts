@@ -3,6 +3,7 @@ export * from './buckets';
 export * from './expenses';
 export * from './gig';
 export * from './goals';
+export * from './insights';
 export * from './investments';
 export * from './loans';
 export * from './recurring';
