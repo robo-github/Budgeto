@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Plus, Trash2 } from 'lucide-react-native';
+import { CreditCard, Plus, Trash2 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -13,17 +13,27 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AmountText, Button, Card, IconBadge } from '@/components';
+import { AmountText, Button, Card, Chip, IconBadge } from '@/components';
 import { OnboardingHeader } from '@/features/onboarding/OnboardingHeader';
 import { calculateNeedsPercentage } from '@/lib/calculations';
 import {
+  formatCurrency,
   formatIndianIntegerString,
   paiseToRupees,
   parseRupeeInputToPaise,
+  toISODateString,
 } from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
-import { FixedExpenseItem } from '@/types';
+import { FixedExpenseItem, Loan, LoanType } from '@/types';
+
+const LOAN_TYPE_CHIPS: { label: string; value: LoanType }[] = [
+  { label: 'Home Loan', value: 'home' },
+  { label: 'Bike / Car', value: 'vehicle' },
+  { label: 'Personal', value: 'personal' },
+  { label: 'Education', value: 'education' },
+  { label: 'Credit Card', value: 'credit_card' },
+];
 
 export default function OnboardingExpensesScreen() {
   const router = useRouter();
@@ -37,14 +47,27 @@ export default function OnboardingExpensesScreen() {
   const [customLabel, setCustomLabel] = useState('');
   const [customAmount, setCustomAmount] = useState('');
 
+  const [loans, setLoans] = useState<Loan[]>(draft.onboardingLoans);
+  const [loanType, setLoanType] = useState<LoanType>('home');
+  const [loanName, setLoanName] = useState('');
+  const [loanEmi, setLoanEmi] = useState('');
+  const [loanDueDay, setLoanDueDay] = useState('5');
+
   const totalFixedPaise = useMemo(
     () => items.reduce((sum, item) => sum + item.amountPaise, 0),
     [items]
   );
 
+  const totalEmiPaise = useMemo(
+    () => loans.reduce((sum, l) => sum + l.emiPaise, 0),
+    [loans]
+  );
+
+  const combinedNeedsAndEmiPaise = totalFixedPaise + totalEmiPaise;
+
   const needsPercent = calculateNeedsPercentage(
     draft.monthlyIncomePaise,
-    totalFixedPaise
+    combinedNeedsAndEmiPaise
   );
 
   const statusTone =
@@ -88,12 +111,42 @@ export default function OnboardingExpensesScreen() {
     setCustomAmount('');
   };
 
+  const addOnboardingLoan = () => {
+    const emiPaise = parseRupeeInputToPaise(loanEmi);
+    if (emiPaise === null) return;
+    const defaultTitle =
+      LOAN_TYPE_CHIPS.find((c) => c.value === loanType)?.label ?? 'Loan';
+    const dueNum = Math.max(
+      1,
+      Math.min(31, Number.parseInt(loanDueDay, 10) || 5)
+    );
+
+    const newLoan: Loan = {
+      id: `onb-loan-${Date.now()}`,
+      name: loanName.trim() || defaultTitle,
+      lender: 'Bank / Lender',
+      type: loanType,
+      principalPaise: emiPaise * 12,
+      annualInterestRate: loanType === 'credit_card' ? 0 : 10,
+      tenureMonths: 12,
+      emiPaise,
+      dueDay: dueNum,
+      startDate: toISODateString(new Date()),
+      emisPaid: 0,
+      outstandingPaise: emiPaise * 12,
+    };
+
+    setLoans((prev) => [...prev, newLoan]);
+    setLoanName('');
+    setLoanEmi('');
+  };
+
   const removeCustomItem = (id: string) => {
     setItems((prev) => prev.filter((item) => item.id !== id));
   };
 
   const handleContinue = () => {
-    updateDraft({ fixedExpenses: items });
+    updateDraft({ fixedExpenses: items, onboardingLoans: loans });
     router.push('/(onboarding)/method');
   };
 
@@ -116,7 +169,7 @@ export default function OnboardingExpensesScreen() {
           keyboardShouldPersistTaps="handled"
         >
           <Text style={[typography.title, { color: colors.text }]}>
-            Fixed monthly essentials
+            Fixed expenses & EMIs
           </Text>
           <Text
             style={[
@@ -124,14 +177,13 @@ export default function OnboardingExpensesScreen() {
               { color: colors.muted, marginTop: spacing.xs },
             ]}
           >
-            Enter recurring essentials (leave 0 if not applicable). We’ll check
-            how much of your income goes to Needs.
+            Enter recurring bills and any active loans (Home, Bike, Personal,
+            etc.) so Budgeto reserves them automatically.
           </Text>
 
           {/* Live Needs % indicator */}
           <View
             style={[
-              styles.indicatorCard,
               {
                 marginTop: spacing.lg,
                 backgroundColor: statusBg,
@@ -141,32 +193,19 @@ export default function OnboardingExpensesScreen() {
             ]}
             accessibilityLiveRegion="polite"
           >
-            <View style={styles.indicatorRow}>
-              <View style={{ flex: 1 }}>
-                <Text style={[typography.bodySemibold, { color: statusTone }]}>
-                  Needs are {needsPercent}% of your income
-                </Text>
-                <Text
-                  style={[
-                    typography.caption,
-                    { color: colors.text, marginTop: 2 },
-                  ]}
-                >
-                  Total fixed needs:{' '}
-                  <AmountText
-                    amountPaise={totalFixedPaise}
-                    variant="caption"
-                    color={colors.text}
-                  />{' '}
-                  of{' '}
-                  <AmountText
-                    amountPaise={draft.monthlyIncomePaise}
-                    variant="caption"
-                    color={colors.text}
-                  />
-                </Text>
-              </View>
-            </View>
+            <Text style={[typography.bodySemibold, { color: statusTone }]}>
+              Needs & EMIs are {needsPercent}% of your income
+            </Text>
+            <Text
+              style={[
+                typography.caption,
+                { color: colors.text, marginTop: 2 },
+              ]}
+            >
+              Fixed bills: <AmountText amountPaise={totalFixedPaise} variant="caption" />{' '}
+              • EMIs ({loans.length}):{' '}
+              <AmountText amountPaise={totalEmiPaise} variant="caption" />
+            </Text>
           </View>
 
           <Card style={{ marginTop: spacing.lg, gap: spacing.md }}>
@@ -238,6 +277,156 @@ export default function OnboardingExpensesScreen() {
             })}
           </Card>
 
+          {/* Dynamic Multi-Loan EMIs */}
+          <Card style={{ marginTop: spacing.lg }}>
+            <View style={styles.titleIconRow}>
+              <CreditCard size={18} color={colors.emis} />
+              <Text
+                style={[
+                  typography.bodySemibold,
+                  { color: colors.text, marginLeft: 8 },
+                ]}
+              >
+                Active Loans / EMIs (Optional)
+              </Text>
+            </View>
+            <Text
+              style={[
+                typography.caption,
+                { color: colors.muted, marginTop: 2, marginBottom: spacing.sm },
+              ]}
+            >
+              Add each loan separately (Home Loan, Bike Loan, Credit Card, etc.)
+            </Text>
+
+            {loans.map((l) => (
+              <View
+                key={l.id}
+                style={[
+                  styles.loanChipRow,
+                  {
+                    backgroundColor: colors.emisSoft,
+                    borderRadius: radii.chip,
+                    paddingHorizontal: spacing.md,
+                    paddingVertical: spacing.sm,
+                    marginBottom: spacing.sm,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                    {l.name}
+                  </Text>
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    {formatCurrency(l.emiPaise)}/mo • Due day {l.dueDay}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() =>
+                    setLoans((prev) => prev.filter((item) => item.id !== l.id))
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${l.name}`}
+                  style={{
+                    minWidth: minTouchTarget - 8,
+                    minHeight: minTouchTarget - 8,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Trash2 size={16} color={colors.danger} />
+                </Pressable>
+              </View>
+            ))}
+
+            <View style={[styles.chipRow, { marginBottom: spacing.sm }]}>
+              {LOAN_TYPE_CHIPS.map((lt) => (
+                <Chip
+                  key={lt.value}
+                  label={lt.label}
+                  selected={loanType === lt.value}
+                  accentColor={colors.emis}
+                  onPress={() => setLoanType(lt.value)}
+                />
+              ))}
+            </View>
+
+            <View style={styles.customRow}>
+              <TextInput
+                value={loanName}
+                onChangeText={setLoanName}
+                placeholder="Loan name (e.g. Bike Loan)"
+                placeholderTextColor={colors.muted}
+                accessibilityLabel="Loan name"
+                style={[
+                  typography.body,
+                  styles.customNameInput,
+                  {
+                    color: colors.text,
+                    backgroundColor: colors.surfaceElevated,
+                    borderRadius: radii.chip,
+                    paddingHorizontal: spacing.md,
+                  },
+                ]}
+              />
+              <TextInput
+                value={loanEmi}
+                onChangeText={(t) => setLoanEmi(t.replace(/[^0-9]/g, ''))}
+                keyboardType="number-pad"
+                placeholder="₹ EMI"
+                placeholderTextColor={colors.muted}
+                accessibilityLabel="Monthly EMI amount"
+                style={[
+                  typography.bodyMedium,
+                  tabularNums,
+                  styles.customAmtInput,
+                  {
+                    color: colors.text,
+                    backgroundColor: colors.surfaceElevated,
+                    borderRadius: radii.chip,
+                    paddingHorizontal: spacing.md,
+                  },
+                ]}
+              />
+              <TextInput
+                value={loanDueDay}
+                onChangeText={(t) => setLoanDueDay(t.replace(/[^0-9]/g, ''))}
+                keyboardType="number-pad"
+                placeholder="Day"
+                placeholderTextColor={colors.muted}
+                accessibilityLabel="Due day"
+                style={[
+                  typography.bodyMedium,
+                  tabularNums,
+                  {
+                    width: 48,
+                    height: 44,
+                    textAlign: 'center',
+                    color: colors.text,
+                    backgroundColor: colors.surfaceElevated,
+                    borderRadius: radii.chip,
+                  },
+                ]}
+              />
+              <Pressable
+                onPress={addOnboardingLoan}
+                accessibilityRole="button"
+                accessibilityLabel="Add loan EMI"
+                style={[
+                  styles.addBtn,
+                  {
+                    minWidth: minTouchTarget,
+                    minHeight: minTouchTarget,
+                    borderRadius: radii.chip,
+                    backgroundColor: colors.emisSoft,
+                  },
+                ]}
+              >
+                <Plus size={20} color={colors.emis} />
+              </Pressable>
+            </View>
+          </Card>
+
           {/* Add custom fixed expense */}
           <Card style={{ marginTop: spacing.lg }}>
             <Text
@@ -246,7 +435,7 @@ export default function OnboardingExpensesScreen() {
                 { color: colors.text, marginBottom: spacing.sm },
               ]}
             >
-              Add custom fixed expense
+              Add custom fixed bill
             </Text>
             <View style={styles.customRow}>
               <TextInput
@@ -323,14 +512,22 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  indicatorCard: {},
-  indicatorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   expenseRow: {
     flexDirection: 'row',
     alignItems: 'center',
+  },
+  titleIconRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  loanChipRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
   },
   amountBox: {
     flexDirection: 'row',
@@ -362,4 +559,3 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 });
-

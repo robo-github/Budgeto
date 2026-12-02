@@ -41,8 +41,10 @@ export default function OnboardingMethodScreen() {
   );
 
   const fixedTotalPaise = useMemo(
-    () => draft.fixedExpenses.reduce((sum, e) => sum + e.amountPaise, 0),
-    [draft.fixedExpenses]
+    () =>
+      draft.fixedExpenses.reduce((sum, e) => sum + e.amountPaise, 0) +
+      draft.onboardingLoans.reduce((sum, l) => sum + l.emiPaise, 0),
+    [draft.fixedExpenses, draft.onboardingLoans]
   );
 
   const smartSuggestion = useMemo(

@@ -1,9 +1,10 @@
 import * as Haptics from 'expo-haptics';
+import { Trash2 } from 'lucide-react-native';
 import React, { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
-import { BottomSheet, Button, Chip } from '@/components';
-import { parseRupeeInputToPaise } from '@/lib/formatters';
+import { BottomSheet, Button, Chip, IconBadge } from '@/components';
+import { formatCurrency, parseRupeeInputToPaise } from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import { IncomeStreamType } from '@/types';
@@ -16,7 +17,10 @@ interface ManageStreamsSheetProps {
 
 const STREAM_TYPES: { label: string; value: IncomeStreamType }[] = [
   { label: 'Fixed Salary', value: 'salary' },
+  { label: 'Freelance', value: 'freelance' },
   { label: 'Gig / Delivery', value: 'gig' },
+  { label: 'Rental', value: 'rental' },
+  { label: 'Trading', value: 'trading' },
   { label: 'Other', value: 'other' },
 ];
 
@@ -25,8 +29,13 @@ export function ManageStreamsSheet({
   onClose,
   onAdded,
 }: ManageStreamsSheetProps) {
-  const { colors, typography, tabularNums, spacing, radii } = useAppTheme();
+  const { colors, typography, tabularNums, spacing, radii, minTouchTarget } =
+    useAppTheme();
+
+  const incomeStreams = useFinanceStore((s) => s.incomeStreams);
   const addIncomeStream = useFinanceStore((s) => s.addIncomeStream);
+  const toggleIncomeStream = useFinanceStore((s) => s.toggleIncomeStream);
+  const deleteIncomeStream = useFinanceStore((s) => s.deleteIncomeStream);
 
   const [type, setType] = useState<IncomeStreamType>('salary');
   const [name, setName] = useState('');
@@ -34,15 +43,17 @@ export function ManageStreamsSheet({
   const [creditDay, setCreditDay] = useState('1');
   const [error, setError] = useState<string | null>(null);
 
+  const isScheduledFixed = type === 'salary' || type === 'rental';
+
   const handleSave = async () => {
     if (!name.trim()) {
-      setError('Enter a name for this stream');
+      setError('Enter a name for this income stream');
       return;
     }
     const defaultAmountPaise =
-      type === 'salary' ? parseRupeeInputToPaise(amount) ?? 0 : 0;
-    if (type === 'salary' && defaultAmountPaise <= 0) {
-      setError('Enter expected monthly salary amount');
+      parseRupeeInputToPaise(amount, { allowZero: !isScheduledFixed }) ?? 0;
+    if (isScheduledFixed && defaultAmountPaise <= 0) {
+      setError('Enter expected monthly amount');
       return;
     }
 
@@ -52,24 +63,90 @@ export function ManageStreamsSheet({
       name: name.trim(),
       type,
       defaultAmountPaise,
-      creditDayOfMonth: type === 'salary' ? dayNum : undefined,
+      creditDayOfMonth: isScheduledFixed ? dayNum : undefined,
     });
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setName('');
     setAmount('');
     setError(null);
     onAdded?.(name.trim());
-    onClose();
   };
 
   return (
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      title="Add income stream"
-      subtitle="Salary streams prompt a 1-tap arrival check on payday"
+      title="Your income streams"
+      subtitle="Add all sources — Budgeto adapts quick actions to match"
     >
-      <Text style={[typography.caption, { color: colors.muted }]}>TYPE</Text>
+      {incomeStreams.length > 0 ? (
+        <View style={{ gap: spacing.sm, marginBottom: spacing.lg }}>
+          {incomeStreams.map((stream) => (
+            <View
+              key={stream.id}
+              style={[
+                styles.streamRow,
+                {
+                  backgroundColor: colors.surfaceElevated,
+                  borderRadius: radii.chip,
+                  padding: spacing.md,
+                },
+              ]}
+            >
+              <IconBadge
+                icon={
+                  stream.type === 'gig'
+                    ? 'bike'
+                    : stream.type === 'trading'
+                    ? 'candlestick-chart'
+                    : 'briefcase'
+                }
+                color={colors.primary}
+                size={36}
+              />
+              <View style={{ flex: 1, marginLeft: spacing.md }}>
+                <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                  {stream.name}
+                </Text>
+                <Text style={[typography.caption, { color: colors.muted }]}>
+                  {stream.type.toUpperCase()}
+                  {stream.defaultAmountPaise > 0
+                    ? ` • ${formatCurrency(stream.defaultAmountPaise)}`
+                    : ''}
+                  {stream.creditDayOfMonth
+                    ? ` • Day ${stream.creditDayOfMonth}`
+                    : ''}
+                </Text>
+              </View>
+              <Switch
+                value={stream.active}
+                onValueChange={() => void toggleIncomeStream(stream.id)}
+                trackColor={{ false: colors.border, true: colors.primary }}
+                thumbColor={colors.white}
+                accessibilityLabel={`Toggle ${stream.name}`}
+              />
+              <Pressable
+                onPress={() => void deleteIncomeStream(stream.id)}
+                accessibilityRole="button"
+                accessibilityLabel={`Delete ${stream.name}`}
+                style={{
+                  minWidth: minTouchTarget - 6,
+                  minHeight: minTouchTarget - 6,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  marginLeft: 4,
+                }}
+              >
+                <Trash2 size={17} color={colors.danger} />
+              </Pressable>
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      <Text style={[typography.caption, { color: colors.muted }]}>
+        ADD NEW INCOME STREAM
+      </Text>
       <View style={[styles.chipRow, { marginTop: spacing.xs }]}>
         {STREAM_TYPES.map((t) => (
           <Chip
@@ -87,7 +164,7 @@ export function ManageStreamsSheet({
       <Text
         style={[
           typography.caption,
-          { color: colors.muted, marginTop: spacing.lg },
+          { color: colors.muted, marginTop: spacing.md },
         ]}
       >
         STREAM NAME
@@ -98,7 +175,17 @@ export function ManageStreamsSheet({
           setName(t);
           setError(null);
         }}
-        placeholder={type === 'salary' ? 'e.g. TechCorp Salary' : 'e.g. Zomato'}
+        placeholder={
+          type === 'salary'
+            ? 'e.g. Main Job Salary'
+            : type === 'freelance'
+            ? 'e.g. Design Retainer'
+            : type === 'gig'
+            ? 'e.g. Swiggy / Zepto'
+            : type === 'rental'
+            ? 'e.g. Room Rent Income'
+            : 'e.g. Side Income'
+        }
         placeholderTextColor={colors.muted}
         accessibilityLabel="Income stream name"
         style={[
@@ -114,36 +201,38 @@ export function ManageStreamsSheet({
         ]}
       />
 
-      {type === 'salary' ? (
-        <View style={[styles.rowGap, { marginTop: spacing.md }]}>
-          <View style={{ flex: 1.4 }}>
-            <Text style={[typography.caption, { color: colors.muted }]}>
-              EXPECTED AMOUNT (₹)
-            </Text>
-            <TextInput
-              value={amount}
-              onChangeText={(t) => {
-                setAmount(t.replace(/[^0-9.]/g, ''));
-                setError(null);
-              }}
-              keyboardType="decimal-pad"
-              placeholder="15000"
-              placeholderTextColor={colors.muted}
-              accessibilityLabel="Expected salary amount"
-              style={[
-                typography.bodySemibold,
-                tabularNums,
-                styles.input,
-                {
-                  color: colors.text,
-                  backgroundColor: colors.surfaceElevated,
-                  borderRadius: radii.chip,
-                  marginTop: spacing.xs,
-                  paddingHorizontal: spacing.md,
-                },
-              ]}
-            />
-          </View>
+      <View style={[styles.rowGap, { marginTop: spacing.md }]}>
+        <View style={{ flex: 1.4 }}>
+          <Text style={[typography.caption, { color: colors.muted }]}>
+            {isScheduledFixed
+              ? 'EXPECTED AMOUNT (₹)'
+              : 'TYPICAL AMOUNT (₹ OPT.)'}
+          </Text>
+          <TextInput
+            value={amount}
+            onChangeText={(t) => {
+              setAmount(t.replace(/[^0-9.]/g, ''));
+              setError(null);
+            }}
+            keyboardType="decimal-pad"
+            placeholder="15000"
+            placeholderTextColor={colors.muted}
+            accessibilityLabel="Expected amount"
+            style={[
+              typography.bodySemibold,
+              tabularNums,
+              styles.input,
+              {
+                color: colors.text,
+                backgroundColor: colors.surfaceElevated,
+                borderRadius: radii.chip,
+                marginTop: spacing.xs,
+                paddingHorizontal: spacing.md,
+              },
+            ]}
+          />
+        </View>
+        {isScheduledFixed ? (
           <View style={{ flex: 1 }}>
             <Text style={[typography.caption, { color: colors.muted }]}>
               CREDIT DAY
@@ -154,7 +243,7 @@ export function ManageStreamsSheet({
               keyboardType="number-pad"
               placeholder="1"
               placeholderTextColor={colors.muted}
-              accessibilityLabel="Salary credit day of month"
+              accessibilityLabel="Credit day of month"
               style={[
                 typography.bodySemibold,
                 tabularNums,
@@ -169,8 +258,8 @@ export function ManageStreamsSheet({
               ]}
             />
           </View>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
 
       {error ? (
         <Text
@@ -184,13 +273,17 @@ export function ManageStreamsSheet({
       ) : null}
 
       <View style={{ marginTop: spacing.xl }}>
-        <Button label="Save Income Stream" fullWidth onPress={handleSave} />
+        <Button label="Add Income Stream" fullWidth onPress={handleSave} />
       </View>
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  streamRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   chipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -204,4 +297,3 @@ const styles = StyleSheet.create({
     height: 44,
   },
 });
-

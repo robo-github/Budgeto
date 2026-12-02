@@ -12,13 +12,14 @@ import {
 } from '@/components';
 import {
   formatIndianIntegerString,
+  paiseToRupees,
   parseRupeeInputToPaise,
   toISODateString,
   toMonthKey,
 } from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
-import { IncomeSource } from '@/types';
+import { IncomeSource, IncomeStream } from '@/types';
 
 interface AddIncomeSheetProps {
   visible: boolean;
@@ -29,6 +30,7 @@ interface AddIncomeSheetProps {
 const SOURCES: { label: string; value: IncomeSource }[] = [
   { label: 'Salary', value: 'salary' },
   { label: 'Freelance', value: 'freelance' },
+  { label: 'Rental', value: 'rental' },
   { label: 'Gift', value: 'gift' },
   { label: 'Other', value: 'other' },
 ];
@@ -43,6 +45,7 @@ export function AddIncomeSheet({
   const { colors, typography, tabularNums, spacing, radii } = useAppTheme();
 
   const settings = useFinanceStore((s) => s.settings);
+  const incomeStreams = useFinanceStore((s) => s.incomeStreams);
   const computeSmartSplitForIncome = useFinanceStore(
     (s) => s.computeSmartSplitForIncome
   );
@@ -51,11 +54,19 @@ export function AddIncomeSheet({
   const today = toISODateString(new Date());
   const [rawAmount, setRawAmount] = useState('');
   const [source, setSource] = useState<IncomeSource>('salary');
+  const [selectedStreamId, setSelectedStreamId] = useState<string | undefined>(
+    undefined
+  );
   const [date, setDate] = useState(today);
   const [note, setNote] = useState('');
   const [applyTax, setApplyTax] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  const activeStreams = useMemo(
+    () => incomeStreams.filter((s) => s.active && s.type !== 'gig'),
+    [incomeStreams]
+  );
 
   const formattedInput = useMemo(() => {
     if (!rawAmount) return '';
@@ -69,7 +80,7 @@ export function AddIncomeSheet({
     [rawAmount]
   );
 
-  const isVariable = source !== 'salary';
+  const isVariable = source !== 'salary' && source !== 'rental';
 
   const liveSplit = useMemo(
     () =>
@@ -81,6 +92,16 @@ export function AddIncomeSheet({
       }),
     [computeSmartSplitForIncome, parsedPaise, date, isVariable, applyTax]
   );
+
+  const handleSelectStream = (stream: IncomeStream) => {
+    setSelectedStreamId(stream.id);
+    setSource(stream.type as IncomeSource);
+    setNote(stream.name);
+    if (stream.defaultAmountPaise > 0) {
+      setRawAmount(String(Math.round(paiseToRupees(stream.defaultAmountPaise))));
+    }
+    setError(null);
+  };
 
   const handleSave = async () => {
     const paise = parseRupeeInputToPaise(rawAmount);
@@ -94,14 +115,16 @@ export function AddIncomeSheet({
       await addIncomeEntry({
         amountPaise: paise,
         source,
+        streamId: selectedStreamId,
         date,
         note,
-        isStable: source === 'salary',
+        isStable: source === 'salary' || source === 'rental',
         applyTaxSetAside: isVariable && applyTax,
       });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setRawAmount('');
       setNote('');
+      setSelectedStreamId(undefined);
       setError(null);
       onSaved?.(paise);
       onClose();
@@ -117,6 +140,29 @@ export function AddIncomeSheet({
       title="Add money"
       subtitle="Automatically splits using your Smart Split priority"
     >
+      {activeStreams.length > 0 ? (
+        <View style={{ marginBottom: spacing.md }}>
+          <Text
+            style={[
+              typography.caption,
+              { color: colors.muted, marginBottom: spacing.xs },
+            ]}
+          >
+            YOUR INCOME STREAMS
+          </Text>
+          <View style={styles.chipRow}>
+            {activeStreams.map((stream) => (
+              <Chip
+                key={stream.id}
+                label={stream.name}
+                selected={selectedStreamId === stream.id}
+                onPress={() => handleSelectStream(stream)}
+              />
+            ))}
+          </View>
+        </View>
+      ) : null}
+
       {/* Amount */}
       <View
         style={[
@@ -201,7 +247,10 @@ export function AddIncomeSheet({
             key={s.value}
             label={s.label}
             selected={source === s.value}
-            onPress={() => setSource(s.value)}
+            onPress={() => {
+              setSource(s.value);
+              setSelectedStreamId(undefined);
+            }}
           />
         ))}
       </View>
@@ -386,4 +435,3 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
 });
-

@@ -18,6 +18,7 @@ import {
   Snackbar,
   ToggleRow,
 } from '@/components';
+import { ManageStreamsSheet } from '@/features/income';
 import { rebalanceCustomRatio } from '@/lib/calculations';
 import { BUDGET_PRESETS } from '@/lib/constants';
 import {
@@ -34,7 +35,10 @@ export default function SettingsScreen() {
   const { colors, typography, tabularNums, spacing, radii } = useAppTheme();
 
   const settings = useFinanceStore((s) => s.settings);
+  const incomeStreams = useFinanceStore((s) => s.incomeStreams);
+  const loans = useFinanceStore((s) => s.loans);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
+  const toggleModule = useFinanceStore((s) => s.toggleModule);
   const toggleDemoData = useFinanceStore((s) => s.toggleDemoData);
   const resetOnboardingDraftFromSettings = useFinanceStore(
     (s) => s.resetOnboardingDraftFromSettings
@@ -47,6 +51,7 @@ export default function SettingsScreen() {
     String(Math.round(paiseToRupees(settings.defaultMonthlyIncomePaise)))
   );
   const [ratioDraft, setRatioDraft] = useState<SplitRatio>(settings.splitRatio);
+  const [streamsSheetOpen, setStreamsSheetOpen] = useState(false);
   const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -312,6 +317,47 @@ export default function SettingsScreen() {
         />
       </Card>
 
+      {/* Active Features & Streams */}
+      <Card>
+        <Text style={[typography.heading, { color: colors.text }]}>
+          Active Features & Income
+        </Text>
+        <Text
+          style={[
+            typography.caption,
+            { color: colors.muted, marginTop: 2, marginBottom: spacing.sm },
+          ]}
+        >
+          Only show the trackers and quick actions you actually use
+        </Text>
+        <ToggleRow
+          title="Delivery / Gig Earnings Tracker"
+          subtitle="Show delivery shift logging, fuel costs & net hourly profit"
+          value={settings.enabledModules.gigWork}
+          onValueChange={(val) => void toggleModule('gigWork', val)}
+        />
+        <ToggleRow
+          title="Trading & Investing Tracker"
+          subtitle="Show Trading Capital bucket and Trades Journal"
+          value={settings.enabledModules.trading}
+          onValueChange={(val) => void toggleModule('trading', val)}
+        />
+        <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
+          <Button
+            label={`Manage Income Streams (${incomeStreams.length})`}
+            variant="secondary"
+            fullWidth
+            onPress={() => setStreamsSheetOpen(true)}
+          />
+          <Button
+            label={`Manage Loans & EMIs (${loans.length})`}
+            variant="secondary"
+            fullWidth
+            onPress={() => router.push('/loans')}
+          />
+        </View>
+      </Card>
+
       {/* Demo Data & Onboarding */}
       <Card>
         <Text style={[typography.heading, { color: colors.text }]}>
@@ -377,6 +423,12 @@ export default function SettingsScreen() {
         destructive
         onCancel={() => setResetStep(0)}
         onConfirm={handleFinalReset}
+      />
+
+      <ManageStreamsSheet
+        visible={streamsSheetOpen}
+        onClose={() => setStreamsSheetOpen(false)}
+        onAdded={(name) => setToast(`Added stream: ${name}`)}
       />
 
       <Snackbar
