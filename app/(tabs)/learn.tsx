@@ -17,7 +17,7 @@ export default function LearnScreen() {
         contentContainerStyle={{
           paddingHorizontal: spacing.xl,
           paddingTop: spacing.md,
-          paddingBottom: spacing.xxxl,
+          paddingBottom: 110,
         }}
       >
         <Text style={[typography.title, { color: colors.text }]}>
