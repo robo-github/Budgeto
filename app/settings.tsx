@@ -118,7 +118,7 @@ export default function SettingsScreen() {
   const handleFinalReset = async () => {
     setResetStep(0);
     await resetAllData();
-    router.replace('/(onboarding)/index');
+    router.replace('/(onboarding)/welcome');
   };
 
   return (

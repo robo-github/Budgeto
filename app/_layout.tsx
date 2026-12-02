@@ -54,7 +54,7 @@ function RootNavigator() {
     if (!isHydrated) return;
     const inOnboarding = segments[0] === '(onboarding)';
     if (!onboardingCompleted && !inOnboarding) {
-      router.replace('/(onboarding)/index');
+      router.replace('/(onboarding)/welcome');
     }
   }, [isHydrated, onboardingCompleted, segments, router]);
 
