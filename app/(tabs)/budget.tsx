@@ -7,6 +7,7 @@ import {
   Plus,
   Receipt,
   Repeat,
+  TrendingUp,
 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -266,6 +267,13 @@ export default function BudgetScreen() {
               variant="ghost"
               leftIcon={<CreditCard size={16} color={colors.emis} />}
               onPress={() => router.push('/loans')}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label={settings.enabledModules.trading ? 'Trading' : 'Portfolio'}
+              variant="ghost"
+              leftIcon={<TrendingUp size={16} color={colors.trading} />}
+              onPress={() => router.push('/trading')}
               style={{ flex: 1 }}
             />
           </View>

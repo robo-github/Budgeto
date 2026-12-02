@@ -134,6 +134,16 @@ function RootNavigator() {
             headerShadowVisible: false,
           }}
         />
+        <Stack.Screen
+          name="trading"
+          options={{
+            headerShown: true,
+            title: 'Trading & Portfolio',
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.text,
+            headerShadowVisible: false,
+          }}
+        />
       </Stack>
     </>
   );

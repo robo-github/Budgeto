@@ -41,6 +41,7 @@ import { MoveMoneySheet } from '@/features/buckets';
 import { QuickAddExpenseSheet } from '@/features/expenses';
 import { AddGigSheet, AddIncomeSheet } from '@/features/income';
 import { PayEmiSheet, PickLoanToPaySheet } from '@/features/loans';
+import { AddTradeSheet } from '@/features/trading';
 import {
   BucketSummary,
   computeMonthBucketSummaries,
@@ -93,6 +94,7 @@ export default function HomeScreen() {
   const [gigSheetOpen, setGigSheetOpen] = useState(false);
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
   const [moveSheetOpen, setMoveSheetOpen] = useState(false);
+  const [tradeSheetOpen, setTradeSheetOpen] = useState(false);
   const [pickLoanSheetOpen, setPickLoanSheetOpen] = useState(false);
   const [payingLoan, setPayingLoan] = useState<Loan | null>(null);
   const [loanUndoPayload, setLoanUndoPayload] =
@@ -901,7 +903,7 @@ export default function HomeScreen() {
               icon={<CandlestickChart size={18} color={colors.trading} />}
               onPress={() => {
                 setFabOpen(false);
-                setSnackbarMessage('Trades journal arrives in Milestone 7');
+                setTradeSheetOpen(true);
               }}
             />
           ) : null}
@@ -972,6 +974,18 @@ export default function HomeScreen() {
         onClose={() => setMoveSheetOpen(false)}
         bucketSummaries={visibleBuckets}
         onMoved={(msg) => setSnackbarMessage(msg)}
+      />
+
+      <AddTradeSheet
+        visible={tradeSheetOpen}
+        onClose={() => setTradeSheetOpen(false)}
+        onSaved={(t) =>
+          setSnackbarMessage(
+            `Logged ${t.symbol} (${
+              t.realizedPnlPaise >= 0 ? '+' : ''
+            }${formatCurrency(t.realizedPnlPaise)})`
+          )
+        }
       />
 
       <PayEmiSheet

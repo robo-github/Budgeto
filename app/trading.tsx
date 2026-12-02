@@ -1,0 +1,912 @@
+import { Stack } from 'expo-router';
+import {
+  AlertOctagon,
+  ArrowDownLeft,
+  CandlestickChart,
+  Lightbulb,
+  PiggyBank,
+  Plus,
+  ShieldAlert,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react-native';
+import React, { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import {
+  AmountText,
+  Button,
+  Card,
+  Chip,
+  ConfirmDialog,
+  DonutChart,
+  EmptyState,
+  LineChart,
+  LuxuryCanvas,
+  SegmentedControl,
+  Snackbar,
+} from '@/components';
+import {
+  AddHoldingSheet,
+  AddTradeSheet,
+  TradingLimitsSheet,
+  WithdrawProfitSheet,
+} from '@/features/trading';
+import {
+  analyzeTrades,
+  computeMonthBucketSummaries,
+  getNextSipDueInfo,
+  HOLDING_TYPE_META,
+  summarizeHoldings,
+} from '@/lib/calculations';
+import {
+  formatCurrency,
+  formatDisplayDate,
+  toISODateString,
+  toMonthKey,
+} from '@/lib/formatters';
+import { useFinanceStore } from '@/store';
+import { useAppTheme } from '@/theme';
+import { Holding, TradeEntry } from '@/types';
+
+type TradingTab = 'journal' | 'portfolio';
+
+export default function TradingAndPortfolioScreen() {
+  const { colors, typography, spacing, radii } = useAppTheme();
+
+  const settings = useFinanceStore((s) => s.settings);
+  const buckets = useFinanceStore((s) => s.buckets);
+  const incomes = useFinanceStore((s) => s.incomes);
+  const expenses = useFinanceStore((s) => s.expenses);
+  const bucketTransfers = useFinanceStore((s) => s.bucketTransfers);
+  const trades = useFinanceStore((s) => s.trades);
+  const holdings = useFinanceStore((s) => s.holdings);
+  const deleteTrade = useFinanceStore((s) => s.deleteTrade);
+  const deleteHolding = useFinanceStore((s) => s.deleteHolding);
+
+  const tradingActive =
+    settings.enabledModules.trading || trades.length > 0;
+
+  const [tab, setTab] = useState<TradingTab>(
+    tradingActive ? 'journal' : 'portfolio'
+  );
+  const [tradeSheetOpen, setTradeSheetOpen] = useState(false);
+  const [editingTrade, setEditingTrade] = useState<TradeEntry | null>(null);
+  const [holdingSheetOpen, setHoldingSheetOpen] = useState(false);
+  const [editingHolding, setEditingHolding] = useState<Holding | null>(null);
+  const [withdrawSheetOpen, setWithdrawSheetOpen] = useState(false);
+  const [limitsSheetOpen, setLimitsSheetOpen] = useState(false);
+  const [deletingTrade, setDeletingTrade] = useState<TradeEntry | null>(null);
+  const [deletingHolding, setDeletingHolding] = useState<Holding | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const now = useMemo(() => new Date(), []);
+  const todayIso = toISODateString(now);
+  const currentMonthKey = toMonthKey(todayIso);
+
+  const tradingBucketSummary = useMemo(() => {
+    const summaries = computeMonthBucketSummaries({
+      buckets,
+      incomes,
+      expenses,
+      transfers: bucketTransfers,
+      monthKey: currentMonthKey,
+    });
+    return summaries.find((b) => b.type === 'trading');
+  }, [buckets, incomes, expenses, bucketTransfers, currentMonthKey]);
+
+  const analytics = useMemo(
+    () =>
+      analyzeTrades({
+        trades,
+        monthlyTradingCapPaise: settings.monthlyTradingCapPaise,
+        monthlyMaxLossPaise: settings.monthlyMaxLossPaise ?? 150_000,
+        currentMonthKey,
+        todayIso,
+      }),
+    [
+      trades,
+      settings.monthlyTradingCapPaise,
+      settings.monthlyMaxLossPaise,
+      currentMonthKey,
+      todayIso,
+    ]
+  );
+
+  const portfolio = useMemo(() => summarizeHoldings(holdings), [holdings]);
+
+  const maxMonthlyBarAbs = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...analytics.monthlyBars.map((b) => Math.abs(b.pnlPaise))
+      ),
+    [analytics.monthlyBars]
+  );
+
+  const sortedTrades = useMemo(
+    () =>
+      [...trades].sort((a, b) =>
+        `${b.date}-${b.createdAt}`.localeCompare(`${a.date}-${a.createdAt}`)
+      ),
+    [trades]
+  );
+
+  const winLossSlices = useMemo(() => {
+    const out: { id: string; label: string; value: number; color: string }[] = [];
+    if (analytics.winCount > 0) {
+      out.push({
+        id: 'wins',
+        label: 'Wins',
+        value: analytics.winCount,
+        color: colors.success,
+      });
+    }
+    if (analytics.lossCount > 0) {
+      out.push({
+        id: 'losses',
+        label: 'Losses',
+        value: analytics.lossCount,
+        color: colors.danger,
+      });
+    }
+    if (analytics.breakevenCount > 0) {
+      out.push({
+        id: 'even',
+        label: 'Breakeven',
+        value: analytics.breakevenCount,
+        color: colors.muted,
+      });
+    }
+    return out;
+  }, [analytics, colors]);
+
+  return (
+    <LuxuryCanvas>
+      <Stack.Screen
+        options={{
+          title: tradingActive ? 'Trading & Portfolio' : 'Long-Term Portfolio',
+          headerStyle: { backgroundColor: colors.heroDeepStart },
+          headerTintColor: colors.white,
+        }}
+      />
+
+      <ScrollView
+        contentContainerStyle={{
+          padding: spacing.xl,
+          paddingBottom: 60,
+          gap: spacing.md,
+        }}
+        showsVerticalScrollIndicator={false}
+      >
+        <SegmentedControl<TradingTab>
+          value={tab}
+          onChange={setTab}
+          options={[
+            { label: 'Trades Journal', value: 'journal' },
+            { label: 'Long-Term Portfolio', value: 'portfolio' },
+          ]}
+        />
+
+        {tab === 'journal' ? (
+          <>
+            {/* Stop Trading Alert Banner */}
+            {analytics.lossLimitReached ? (
+              <Card
+                style={{
+                  backgroundColor: colors.dangerSoft,
+                  borderColor: colors.danger,
+                  borderWidth: 1,
+                }}
+              >
+                <View style={styles.rowStart}>
+                  <AlertOctagon size={22} color={colors.danger} />
+                  <View style={{ flex: 1, marginLeft: spacing.sm }}>
+                    <Text
+                      style={[typography.bodySemibold, { color: colors.danger }]}
+                    >
+                      Stop trading this month
+                    </Text>
+                    <Text
+                      style={[
+                        typography.caption,
+                        { color: colors.text, marginTop: 2 },
+                      ]}
+                    >
+                      Your realized loss ({formatCurrency(Math.abs(analytics.monthPnlPaise))})
+                      reached your monthly max loss guardrail (
+                      {formatCurrency(settings.monthlyMaxLossPaise ?? 150_000)}).
+                      Protect your capital and pause until next month.
+                    </Text>
+                  </View>
+                </View>
+              </Card>
+            ) : null}
+
+            {/* Trading Capital Wallet Card */}
+            <Card glass>
+              <View style={styles.rowBetween}>
+                <View style={styles.rowCenter}>
+                  <CandlestickChart size={18} color={colors.trading} />
+                  <Text
+                    style={[
+                      typography.heading,
+                      { color: colors.text, marginLeft: 8 },
+                    ]}
+                  >
+                    Trading Wallet
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setLimitsSheetOpen(true)}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit trading guardrails"
+                >
+                  <SlidersHorizontal size={18} color={colors.muted} />
+                </Pressable>
+              </View>
+
+              <View style={[styles.metricsGrid, { marginTop: spacing.md }]}>
+                <View style={styles.metricCol}>
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    This Month P&L
+                  </Text>
+                  <AmountText
+                    amountPaise={analytics.monthPnlPaise}
+                    showPlusSign
+                    variant="title"
+                    color={
+                      analytics.monthPnlPaise >= 0 ? colors.success : colors.danger
+                    }
+                    style={{ marginTop: 2 }}
+                  />
+                </View>
+                <View style={[styles.metricCol, { alignItems: 'flex-end' }]}>
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Monthly Cap
+                  </Text>
+                  <AmountText
+                    amountPaise={settings.monthlyTradingCapPaise}
+                    variant="heading"
+                    color={colors.text}
+                    style={{ marginTop: 4 }}
+                  />
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Bucket bal:{' '}
+                    {formatCurrency(tradingBucketSummary?.remainingPaise ?? 0)}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={[styles.actionRow, { marginTop: spacing.lg }]}>
+                <Button
+                  label="Log Trade"
+                  leftIcon={<Plus size={16} color={colors.white} />}
+                  onPress={() => {
+                    setEditingTrade(null);
+                    setTradeSheetOpen(true);
+                  }}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  label="Withdraw Profit"
+                  variant="secondary"
+                  leftIcon={<ArrowDownLeft size={16} color={colors.primary} />}
+                  onPress={() => setWithdrawSheetOpen(true)}
+                  style={{ flex: 1 }}
+                />
+              </View>
+            </Card>
+
+            {/* Key Trading Stats */}
+            <Card glass>
+              <Text style={[typography.heading, { color: colors.text }]}>
+                Performance Metrics
+              </Text>
+              <View style={[styles.metricsGrid, { marginTop: spacing.md }]}>
+                <View style={styles.metricCol}>
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Win Rate
+                  </Text>
+                  <Text style={[typography.heading, { color: colors.text }]}>
+                    {analytics.winRatePercent}% ({analytics.winCount}W /{' '}
+                    {analytics.lossCount}L)
+                  </Text>
+                </View>
+                <View style={[styles.metricCol, { alignItems: 'flex-end' }]}>
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Today P&L
+                  </Text>
+                  <AmountText
+                    amountPaise={analytics.todayPnlPaise}
+                    showPlusSign
+                    variant="heading"
+                    color={
+                      analytics.todayPnlPaise >= 0 ? colors.success : colors.danger
+                    }
+                  />
+                </View>
+              </View>
+
+              <View style={[styles.metricsGrid, { marginTop: spacing.md }]}>
+                <View style={styles.metricCol}>
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Avg Win / Avg Loss
+                  </Text>
+                  <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                    {formatCurrency(analytics.avgWinPaise)} /{' '}
+                    {formatCurrency(analytics.avgLossPaise)}
+                  </Text>
+                </View>
+                <View style={[styles.metricCol, { alignItems: 'flex-end' }]}>
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Biggest Loss
+                  </Text>
+                  <AmountText
+                    amountPaise={
+                      analytics.biggestLossPaise > 0
+                        ? -analytics.biggestLossPaise
+                        : 0
+                    }
+                    variant="bodySemibold"
+                    color={
+                      analytics.biggestLossPaise > 0 ? colors.danger : colors.muted
+                    }
+                  />
+                </View>
+              </View>
+            </Card>
+
+            {/* Charts: Cumulative P&L Line + Monthly Bars + Win/Loss Donut */}
+            {trades.length > 0 ? (
+              <>
+                <Card glass>
+                  <Text style={[typography.heading, { color: colors.text }]}>
+                    Cumulative P&L
+                  </Text>
+                  <View style={{ marginTop: spacing.md }}>
+                    <LineChart
+                      data={analytics.cumulativeSeries.map((pt) => ({
+                        label: formatDisplayDate(pt.date),
+                        value: pt.cumulativePnlPaise,
+                      }))}
+                      lineColor={
+                        analytics.totalPnlPaise >= 0
+                          ? colors.success
+                          : colors.danger
+                      }
+                    />
+                  </View>
+                </Card>
+
+                <Card glass>
+                  <Text style={[typography.heading, { color: colors.text }]}>
+                    Monthly P&L (6 Months)
+                  </Text>
+                  <View style={[styles.barsRow, { marginTop: spacing.lg }]}>
+                    {analytics.monthlyBars.map((bar) => {
+                      const barHeight =
+                        bar.pnlPaise !== 0
+                          ? Math.max(
+                              10,
+                              Math.round(
+                                (Math.abs(bar.pnlPaise) / maxMonthlyBarAbs) * 56
+                              )
+                            )
+                          : 4;
+                      const barColor =
+                        bar.pnlPaise > 0
+                          ? colors.success
+                          : bar.pnlPaise < 0
+                          ? colors.danger
+                          : colors.border;
+                      return (
+                        <View key={bar.monthKey} style={styles.barCol}>
+                          <View style={styles.barTrack}>
+                            <View
+                              style={{
+                                width: 18,
+                                height: barHeight,
+                                backgroundColor: barColor,
+                                borderRadius: radii.sm,
+                              }}
+                            />
+                          </View>
+                          <Text
+                            style={[
+                              typography.caption,
+                              { color: colors.muted, marginTop: 6, fontSize: 11 },
+                            ]}
+                          >
+                            {bar.label}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                </Card>
+
+                {winLossSlices.length > 0 ? (
+                  <Card glass>
+                    <Text style={[typography.heading, { color: colors.text }]}>
+                      Win / Loss Breakdown
+                    </Text>
+                    <View
+                      style={{ alignItems: 'center', marginTop: spacing.md }}
+                    >
+                      <DonutChart
+                        slices={winLossSlices}
+                        centerTitle={`${analytics.winRatePercent}%`}
+                        centerSubtitle="Win rate"
+                      />
+                    </View>
+                  </Card>
+                ) : null}
+              </>
+            ) : null}
+
+            {/* Rule-based Insights */}
+            {analytics.insights.length > 0 ? (
+              <Card glass>
+                <View style={styles.rowCenter}>
+                  <Lightbulb size={18} color={colors.warning} />
+                  <Text
+                    style={[
+                      typography.heading,
+                      { color: colors.text, marginLeft: 8 },
+                    ]}
+                  >
+                    Rule-Based Insights
+                  </Text>
+                </View>
+                <View style={{ marginTop: spacing.sm, gap: 6 }}>
+                  {analytics.insights.map((insight, idx) => (
+                    <Text
+                      key={idx}
+                      style={[typography.body, { color: colors.muted }]}
+                    >
+                      • {insight}
+                    </Text>
+                  ))}
+                </View>
+              </Card>
+            ) : null}
+
+            {/* Recent Trades Log */}
+            <Card glass>
+              <View style={styles.rowBetween}>
+                <Text style={[typography.heading, { color: colors.text }]}>
+                  Trades History
+                </Text>
+                <Text style={[typography.caption, { color: colors.muted }]}>
+                  {sortedTrades.length} logged
+                </Text>
+              </View>
+
+              {sortedTrades.length > 0 ? (
+                <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
+                  {sortedTrades.map((t) => {
+                    const isWin = t.realizedPnlPaise >= 0;
+                    return (
+                      <View
+                        key={t.id}
+                        style={[
+                          styles.tradeRow,
+                          { borderBottomColor: colors.border },
+                        ]}
+                      >
+                        <Pressable
+                          onPress={() => {
+                            setEditingTrade(t);
+                            setTradeSheetOpen(true);
+                          }}
+                          style={{ flex: 1 }}
+                        >
+                          <View style={styles.rowCenter}>
+                            <Text
+                              style={[
+                                typography.bodySemibold,
+                                { color: colors.text },
+                              ]}
+                            >
+                              {t.symbol}
+                            </Text>
+                            <Chip
+                              label={`${t.side.toUpperCase()} • ${t.tag}`}
+                              style={{ marginLeft: 8 }}
+                            />
+                          </View>
+                          <Text
+                            style={[
+                              typography.caption,
+                              { color: colors.muted, marginTop: 3 },
+                            ]}
+                          >
+                            {formatDisplayDate(t.date)} • Qty {t.quantity} • Charges{' '}
+                            {formatCurrency(t.chargesPaise)}
+                          </Text>
+                        </Pressable>
+
+                        <AmountText
+                          amountPaise={t.realizedPnlPaise}
+                          showPlusSign
+                          variant="bodySemibold"
+                          color={isWin ? colors.success : colors.danger}
+                        />
+
+                        <Pressable
+                          onPress={() => setDeletingTrade(t)}
+                          hitSlop={8}
+                          style={{ marginLeft: spacing.sm }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Delete ${t.symbol} trade`}
+                        >
+                          <Trash2 size={16} color={colors.muted} />
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : (
+                <View style={{ marginTop: spacing.md }}>
+                  <EmptyState
+                    title="No trades logged yet"
+                    description="Tap Log Trade above to record stock, F&O, or crypto trades with automatic P&L and rule-based risk insights."
+                  />
+                </View>
+              )}
+            </Card>
+          </>
+        ) : (
+          <>
+            {/* Portfolio Summary Card */}
+            <Card glass>
+              <View style={styles.rowBetween}>
+                <View style={styles.rowCenter}>
+                  <PiggyBank size={18} color={colors.success} />
+                  <Text
+                    style={[
+                      typography.heading,
+                      { color: colors.text, marginLeft: 8 },
+                    ]}
+                  >
+                    Long-Term Portfolio
+                  </Text>
+                </View>
+                <Button
+                  label="Add"
+                  variant="secondary"
+                  leftIcon={<Plus size={15} color={colors.primary} />}
+                  onPress={() => {
+                    setEditingHolding(null);
+                    setHoldingSheetOpen(true);
+                  }}
+                />
+              </View>
+
+              <View style={[styles.metricsGrid, { marginTop: spacing.lg }]}>
+                <View style={styles.metricCol}>
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Current Value
+                  </Text>
+                  <AmountText
+                    amountPaise={portfolio.totalCurrentValuePaise}
+                    variant="title"
+                    splitDecimals
+                    color={colors.text}
+                    style={{ marginTop: 2 }}
+                  />
+                </View>
+                <View style={[styles.metricCol, { alignItems: 'flex-end' }]}>
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Total Gain ({portfolio.gainPercent >= 0 ? '+' : ''}
+                    {portfolio.gainPercent}%)
+                  </Text>
+                  <AmountText
+                    amountPaise={portfolio.gainPaise}
+                    showPlusSign
+                    variant="heading"
+                    color={
+                      portfolio.gainPaise >= 0 ? colors.success : colors.danger
+                    }
+                    style={{ marginTop: 4 }}
+                  />
+                </View>
+              </View>
+
+              <Text
+                style={[
+                  typography.caption,
+                  { color: colors.muted, marginTop: spacing.sm },
+                ]}
+              >
+                Total invested: {formatCurrency(portfolio.totalInvestedPaise)}
+              </Text>
+            </Card>
+
+            {/* Allocation Donut */}
+            {portfolio.allocationSlices.length > 0 ? (
+              <Card glass>
+                <Text style={[typography.heading, { color: colors.text }]}>
+                  Asset Allocation
+                </Text>
+                <View style={{ alignItems: 'center', marginTop: spacing.md }}>
+                  <DonutChart
+                    slices={portfolio.allocationSlices.map((s) => ({
+                      id: s.type,
+                      label: s.label,
+                      value: s.valuePaise,
+                      color: s.color,
+                    }))}
+                    centerTitle={formatCurrency(
+                      portfolio.totalCurrentValuePaise
+                    )}
+                    centerSubtitle="Portfolio"
+                  />
+                </View>
+
+                <View style={{ marginTop: spacing.md, gap: 6 }}>
+                  {portfolio.allocationSlices.map((slice) => (
+                    <View key={slice.type} style={styles.rowBetween}>
+                      <View style={styles.rowCenter}>
+                        <View
+                          style={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: 5,
+                            backgroundColor: slice.color,
+                            marginRight: 8,
+                          }}
+                        />
+                        <Text style={[typography.bodyMedium, { color: colors.text }]}>
+                          {slice.label} ({slice.percent}%)
+                        </Text>
+                      </View>
+                      <AmountText
+                        amountPaise={slice.valuePaise}
+                        variant="bodySemibold"
+                        color={colors.text}
+                      />
+                    </View>
+                  ))}
+                </View>
+              </Card>
+            ) : null}
+
+            {/* Holdings List */}
+            <Card glass>
+              <Text style={[typography.heading, { color: colors.text }]}>
+                Holdings ({holdings.length})
+              </Text>
+
+              {holdings.length > 0 ? (
+                <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
+                  {holdings.map((h) => {
+                    const gain = h.currentValuePaise - h.investedPaise;
+                    const meta = HOLDING_TYPE_META[h.type];
+                    const sipInfo = h.sipDayOfMonth
+                      ? getNextSipDueInfo(h.sipDayOfMonth, now)
+                      : null;
+                    return (
+                      <View
+                        key={h.id}
+                        style={[
+                          styles.tradeRow,
+                          { borderBottomColor: colors.border },
+                        ]}
+                      >
+                        <Pressable
+                          onPress={() => {
+                            setEditingHolding(h);
+                            setHoldingSheetOpen(true);
+                          }}
+                          style={{ flex: 1 }}
+                        >
+                          <Text
+                            style={[
+                              typography.bodySemibold,
+                              { color: colors.text },
+                            ]}
+                          >
+                            {h.name}
+                          </Text>
+                          <Text
+                            style={[
+                              typography.caption,
+                              { color: colors.muted, marginTop: 2 },
+                            ]}
+                          >
+                            {meta.label} • Invested{' '}
+                            {formatCurrency(h.investedPaise)}
+                            {sipInfo ? ` • ${sipInfo.label}` : ''}
+                          </Text>
+                        </Pressable>
+
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <AmountText
+                            amountPaise={h.currentValuePaise}
+                            variant="bodySemibold"
+                            color={colors.text}
+                          />
+                          <AmountText
+                            amountPaise={gain}
+                            showPlusSign
+                            variant="caption"
+                            color={gain >= 0 ? colors.success : colors.danger}
+                          />
+                        </View>
+
+                        <Pressable
+                          onPress={() => setDeletingHolding(h)}
+                          hitSlop={8}
+                          style={{ marginLeft: spacing.sm }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Delete ${h.name}`}
+                        >
+                          <Trash2 size={16} color={colors.muted} />
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : (
+                <View style={{ marginTop: spacing.md }}>
+                  <EmptyState
+                    title="No holdings yet"
+                    description="Track Mutual Fund SIPs, Stocks, FDs, RDs, Gold, or PPF here."
+                    actionLabel="Add First Holding"
+                    onAction={() => {
+                      setEditingHolding(null);
+                      setHoldingSheetOpen(true);
+                    }}
+                  />
+                </View>
+              )}
+            </Card>
+          </>
+        )}
+
+        <View style={[styles.rowCenter, { paddingHorizontal: 4 }]}>
+          <ShieldAlert size={13} color={colors.muted} />
+          <Text
+            style={[
+              typography.caption,
+              { color: colors.muted, marginLeft: 6, fontSize: 11 },
+            ]}
+          >
+            Educational tracker only. Budgeto does not provide buy or sell
+            investment advice.
+          </Text>
+        </View>
+      </ScrollView>
+
+      <AddTradeSheet
+        visible={tradeSheetOpen}
+        onClose={() => {
+          setTradeSheetOpen(false);
+          setEditingTrade(null);
+        }}
+        editingTrade={editingTrade}
+        onSaved={(t) =>
+          setToast(
+            `Logged ${t.symbol} (${
+              t.realizedPnlPaise >= 0 ? '+' : ''
+            }${formatCurrency(t.realizedPnlPaise)})`
+          )
+        }
+      />
+
+      <AddHoldingSheet
+        visible={holdingSheetOpen}
+        onClose={() => {
+          setHoldingSheetOpen(false);
+          setEditingHolding(null);
+        }}
+        editingHolding={editingHolding}
+        onSaved={(h) => setToast(`Saved holding: ${h.name}`)}
+      />
+
+      <WithdrawProfitSheet
+        visible={withdrawSheetOpen}
+        onClose={() => setWithdrawSheetOpen(false)}
+        suggestedPaise={analytics.monthPnlPaise > 0 ? analytics.monthPnlPaise : 0}
+        onWithdrawn={(msg) => setToast(msg)}
+      />
+
+      <TradingLimitsSheet
+        visible={limitsSheetOpen}
+        onClose={() => setLimitsSheetOpen(false)}
+        onSaved={(msg) => setToast(msg)}
+      />
+
+      <ConfirmDialog
+        visible={deletingTrade !== null}
+        title="Delete trade?"
+        message={`Remove ${deletingTrade?.symbol ?? 'this trade'} from your journal?`}
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setDeletingTrade(null)}
+        onConfirm={async () => {
+          if (deletingTrade) {
+            await deleteTrade(deletingTrade.id);
+            setToast('Trade deleted');
+          }
+          setDeletingTrade(null);
+        }}
+      />
+
+      <ConfirmDialog
+        visible={deletingHolding !== null}
+        title="Delete holding?"
+        message={`Remove ${deletingHolding?.name ?? 'this holding'} from your portfolio?`}
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setDeletingHolding(null)}
+        onConfirm={async () => {
+          if (deletingHolding) {
+            await deleteHolding(deletingHolding.id);
+            setToast('Holding deleted');
+          }
+          setDeletingHolding(null);
+        }}
+      />
+
+      <Snackbar
+        visible={toast !== null}
+        message={toast ?? ''}
+        onDismiss={() => setToast(null)}
+        tone="success"
+      />
+    </LuxuryCanvas>
+  );
+}
+
+const styles = StyleSheet.create({
+  rowStart: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  rowCenter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  metricsGrid: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  metricCol: {
+    flex: 1,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  barsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  barCol: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  barTrack: {
+    height: 60,
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+  },
+  tradeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+  },
+});
+
