@@ -8,6 +8,7 @@ import {
   BUCKET_LIMIT_THRESHOLD,
   BUCKET_WARNING_THRESHOLD,
 } from '@/lib/constants';
+import { AppIcon } from '@/lib/icons';
 import { useAppTheme } from '@/theme';
 
 interface BucketCardProps {
@@ -18,6 +19,7 @@ interface BucketCardProps {
   spentPaise: number;
   onPress?: () => void;
   compact?: boolean;
+  tile?: boolean;
 }
 
 export function BucketCard({
@@ -28,21 +30,75 @@ export function BucketCard({
   spentPaise,
   onPress,
   compact = false,
+  tile = false,
 }: BucketCardProps) {
   const { colors, typography, spacing, radii } = useAppTheme();
 
   const remainingPaise = allocatedPaise - spentPaise;
   const usageRatio = allocatedPaise > 0 ? spentPaise / allocatedPaise : 0;
   const isOverspent = remainingPaise < 0;
-  const isLimitReached = usageRatio >= BUCKET_LIMIT_THRESHOLD && allocatedPaise > 0;
+  const isLimitReached =
+    usageRatio >= BUCKET_LIMIT_THRESHOLD && allocatedPaise > 0;
   const isWarning =
-    usageRatio >= BUCKET_WARNING_THRESHOLD && !isLimitReached && allocatedPaise > 0;
+    usageRatio >= BUCKET_WARNING_THRESHOLD &&
+    !isLimitReached &&
+    allocatedPaise > 0;
 
-  const statusColor = isOverspent || isLimitReached
-    ? colors.danger
-    : isWarning
-    ? colors.warning
-    : color;
+  const statusColor =
+    isOverspent || isLimitReached
+      ? colors.danger
+      : isWarning
+      ? colors.warning
+      : color;
+
+  if (tile) {
+    const pctUsed = Math.round(usageRatio * 100);
+    const trendColor = isOverspent || isLimitReached
+      ? colors.danger
+      : isWarning
+      ? colors.warning
+      : colors.success;
+
+    return (
+      <Card
+        onPress={onPress}
+        padded={false}
+        style={styles.tileCard}
+        accessibilityLabel={`${name} bucket, ${
+          isOverspent ? 'overspent' : 'remaining'
+        }`}
+      >
+        <View style={{ padding: spacing.lg }}>
+          <View style={styles.tileTop}>
+            <Text
+              style={[
+                typography.caption,
+                { color: colors.muted, flex: 1, fontSize: 13 },
+              ]}
+              numberOfLines={1}
+            >
+              {name}
+            </Text>
+            <AppIcon name={icon} size={16} color={colors.muted} />
+          </View>
+
+          <AmountText
+            amountPaise={remainingPaise}
+            variant="title"
+            splitDecimals
+            color={isOverspent ? colors.danger : colors.text}
+            style={{ marginTop: spacing.md, fontSize: 22 }}
+          />
+
+          <View style={[styles.tileFooter, { marginTop: spacing.xs }]}>
+            <Text style={[typography.caption, { color: trendColor }]}>
+              {isOverspent ? '↘ Overspent' : `↗ ${pctUsed}% used`}
+            </Text>
+          </View>
+        </View>
+      </Card>
+    );
+  }
 
   if (compact) {
     return (
@@ -102,6 +158,7 @@ export function BucketCard({
           <AmountText
             amountPaise={remainingPaise}
             variant="heading"
+            splitDecimals
             color={isOverspent ? colors.danger : colors.text}
           />
           <Text style={[typography.caption, { color: colors.muted }]}>
@@ -171,6 +228,19 @@ export function BucketCard({
 }
 
 const styles = StyleSheet.create({
+  tileCard: {
+    flex: 1,
+  },
+  tileTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  tileFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   compactCard: {
     flex: 1,
   },
@@ -196,4 +266,3 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
 });
-
