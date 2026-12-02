@@ -29,7 +29,7 @@ function FloatingPillTabBar({
   const insets = useSafeAreaInsets();
 
   const pillGradient: [string, string] = isDark
-    ? ['rgba(20, 24, 52, 0.78)', 'rgba(10, 12, 28, 0.72)']
+    ? ['rgba(15, 19, 40, 0.88)', 'rgba(8, 10, 22, 0.82)']
     : ['rgba(255, 255, 255, 0.84)', 'rgba(240, 243, 255, 0.72)'];
 
   return (
@@ -46,7 +46,7 @@ function FloatingPillTabBar({
           shadows.floating,
           {
             borderColor: isDark
-              ? 'rgba(151, 178, 255, 0.25)'
+              ? 'rgba(151, 178, 255, 0.18)'
               : 'rgba(255, 255, 255, 0.9)',
             borderWidth: 1,
           },
@@ -85,7 +85,11 @@ function FloatingPillTabBar({
             }
           };
 
-          const iconColor = isFocused ? colors.tabBarActiveIcon : colors.text;
+          const iconColor = isFocused
+            ? colors.tabBarActiveIcon
+            : isDark
+              ? colors.muted
+              : colors.text;
           const icon = options.tabBarIcon
             ? options.tabBarIcon({
                 focused: isFocused,

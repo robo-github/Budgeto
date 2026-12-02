@@ -1,6 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { useAppTheme } from '@/theme';
 
@@ -10,6 +11,10 @@ interface LuxuryCanvasProps {
   variant?: 'default' | 'subtle';
 }
 
+/**
+ * Full-bleed Obsidian dark mesh background using standard SVG radial gradients
+ * with viewBox stretching so ambient cobalt & violet highlights fade seamlessly.
+ */
 export function LuxuryCanvas({
   children,
   style,
@@ -17,46 +22,74 @@ export function LuxuryCanvas({
 }: LuxuryCanvasProps) {
   const { isDark } = useAppTheme();
 
-  const canvasColors: [string, string, string] = isDark
-    ? ['#05050F', '#0A0E24', '#0F0B24']
-    : ['#F7F9FF', '#EEF2FF', '#F3EEFF'];
+  const baseColors: [string, string, string] = isDark
+    ? ['#05050B', '#080B18', '#05050A']
+    : ['#F4F6FC', '#ECEFF9', '#F2EEFA'];
 
-  const cobaltGlow: [string, string] = isDark
-    ? ['rgba(56, 59, 255, 0.28)', 'rgba(56, 59, 255, 0)']
-    : variant === 'subtle'
-      ? ['rgba(151, 178, 255, 0.24)', 'rgba(151, 178, 255, 0)']
-      : ['rgba(56, 59, 255, 0.14)', 'rgba(56, 59, 255, 0)'];
-
-  const violetGlow: [string, string] = isDark
-    ? ['rgba(103, 41, 255, 0.24)', 'rgba(103, 41, 255, 0)']
-    : variant === 'subtle'
-      ? ['rgba(186, 174, 255, 0.24)', 'rgba(186, 174, 255, 0)']
-      : ['rgba(103, 41, 255, 0.13)', 'rgba(103, 41, 255, 0)'];
+  const cobaltPeak = isDark ? (variant === 'subtle' ? '0.16' : '0.24') : '0.10';
+  const violetPeak = isDark ? (variant === 'subtle' ? '0.12' : '0.18') : '0.09';
+  const sapphirePeak = isDark ? '0.12' : '0.06';
 
   return (
     <View style={[styles.root, style]}>
       <LinearGradient
-        colors={canvasColors}
-        locations={[0, 0.55, 1]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+        colors={baseColors}
+        locations={[0, 0.5, 1]}
+        start={{ x: 0.2, y: 0 }}
+        end={{ x: 0.8, y: 1 }}
         style={StyleSheet.absoluteFill}
         pointerEvents="none"
       />
-      <LinearGradient
-        colors={cobaltGlow}
-        start={{ x: 0.2, y: 0 }}
-        end={{ x: 0.8, y: 1 }}
-        style={[styles.orb, styles.topRightOrb]}
+      <Svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        style={StyleSheet.absoluteFill}
         pointerEvents="none"
-      />
-      <LinearGradient
-        colors={violetGlow}
-        start={{ x: 0, y: 0.2 }}
-        end={{ x: 1, y: 0.9 }}
-        style={[styles.orb, styles.midLeftOrb]}
-        pointerEvents="none"
-      />
+      >
+        <Defs>
+          <RadialGradient
+            id="luxury-cobalt-glow"
+            cx="82%"
+            cy="14%"
+            r="60%"
+            fx="82%"
+            fy="14%"
+          >
+            <Stop offset="0%" stopColor="#383BFF" stopOpacity={cobaltPeak} />
+            <Stop offset="48%" stopColor="#1B2A8F" stopOpacity="0.08" />
+            <Stop offset="100%" stopColor="#05050B" stopOpacity="0" />
+          </RadialGradient>
+          <RadialGradient
+            id="luxury-violet-glow"
+            cx="14%"
+            cy="52%"
+            r="56%"
+            fx="14%"
+            fy="52%"
+          >
+            <Stop offset="0%" stopColor="#6729FF" stopOpacity={violetPeak} />
+            <Stop offset="52%" stopColor="#35178F" stopOpacity="0.06" />
+            <Stop offset="100%" stopColor="#05050B" stopOpacity="0" />
+          </RadialGradient>
+          <RadialGradient
+            id="luxury-bottom-glow"
+            cx="60%"
+            cy="92%"
+            r="58%"
+            fx="60%"
+            fy="92%"
+          >
+            <Stop offset="0%" stopColor="#1B329B" stopOpacity={sapphirePeak} />
+            <Stop offset="58%" stopColor="#0B1340" stopOpacity="0.04" />
+            <Stop offset="100%" stopColor="#05050B" stopOpacity="0" />
+          </RadialGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100" height="100" fill="url(#luxury-cobalt-glow)" />
+        <Rect x="0" y="0" width="100" height="100" fill="url(#luxury-violet-glow)" />
+        <Rect x="0" y="0" width="100" height="100" fill="url(#luxury-bottom-glow)" />
+      </Svg>
       {children}
     </View>
   );
@@ -67,19 +100,4 @@ const styles = StyleSheet.create({
     flex: 1,
     position: 'relative',
   },
-  orb: {
-    position: 'absolute',
-    width: 300,
-    height: 300,
-    borderRadius: 150,
-  },
-  topRightOrb: {
-    top: -60,
-    right: -90,
-  },
-  midLeftOrb: {
-    top: 320,
-    left: -120,
-  },
 });
-

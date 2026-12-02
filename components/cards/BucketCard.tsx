@@ -61,6 +61,7 @@ export function BucketCard({
 
     return (
       <Card
+        glass
         onPress={onPress}
         padded={false}
         style={styles.tileCard}
@@ -103,6 +104,7 @@ export function BucketCard({
   if (compact) {
     return (
       <Card
+        glass
         onPress={onPress}
         padded={false}
         style={styles.compactCard}
@@ -142,7 +144,7 @@ export function BucketCard({
   }
 
   return (
-    <Card onPress={onPress} style={{ marginBottom: spacing.md }}>
+    <Card glass onPress={onPress} style={{ marginBottom: spacing.md }}>
       <View style={styles.rowBetween}>
         <View style={styles.rowLeft}>
           <IconBadge icon={icon} color={color} size={44} />

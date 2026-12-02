@@ -26,7 +26,7 @@ export function createDefaultSettings(): UserSettings {
     id: 'default-user',
     userName: 'Anand',
     currency: DEFAULT_CURRENCY,
-    themeMode: 'system',
+    themeMode: 'dark',
     incomeType: 'fixed',
     defaultMonthlyIncomePaise: 1_500_000,
     fixedMonthlyExpenses: [],

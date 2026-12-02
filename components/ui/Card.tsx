@@ -51,7 +51,7 @@ export function Card({
       <GlassSurface
         tone={glassTone}
         borderRadius={radii.card}
-        style={style}
+        style={onPress ? undefined : style}
         contentStyle={{ padding: padded ? spacing.xl : 0 }}
       >
         {children}
@@ -64,7 +64,7 @@ export function Card({
           onPress={onPress}
           accessibilityRole="button"
           accessibilityLabel={accessibilityLabel}
-          style={({ pressed }) => [pressed && styles.pressed]}
+          style={({ pressed }) => [style, pressed && styles.pressed]}
         >
           {glassView}
         </Pressable>

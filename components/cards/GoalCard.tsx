@@ -57,6 +57,7 @@ export function GoalCard({
 
   return (
     <Card
+      glass
       onPress={onPress}
       style={[width ? { width } : undefined]}
       accessibilityLabel={`${name} goal, ${Math.round(progress * 100)}% complete`}

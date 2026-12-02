@@ -29,7 +29,7 @@ interface ThemeProviderProps {
   initialMode?: ThemeMode;
 }
 
-export function ThemeProvider({ children, initialMode = 'system' }: ThemeProviderProps) {
+export function ThemeProvider({ children, initialMode = 'dark' }: ThemeProviderProps) {
   const systemScheme = useColorScheme();
   const [themeMode, setThemeMode] = useState<ThemeMode>(initialMode);
   const [reducedMotion, setReducedMotion] = useState<boolean>(false);

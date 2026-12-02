@@ -33,16 +33,16 @@ export function GlassSurface({
 
   const overlayColors: [string, string] =
     tone === 'hero'
-      ? ['rgba(255, 255, 255, 0.16)', 'rgba(151, 178, 255, 0.06)']
+      ? ['rgba(255, 255, 255, 0.14)', 'rgba(151, 178, 255, 0.05)']
       : isDark
-        ? ['rgba(26, 32, 66, 0.62)', 'rgba(14, 17, 38, 0.46)']
+        ? ['rgba(18, 22, 46, 0.74)', 'rgba(10, 12, 26, 0.62)']
         : ['rgba(255, 255, 255, 0.84)', 'rgba(244, 246, 255, 0.64)'];
 
   const borderColor =
     tone === 'hero'
-      ? 'rgba(255, 255, 255, 0.28)'
+      ? 'rgba(255, 255, 255, 0.24)'
       : isDark
-        ? 'rgba(151, 178, 255, 0.22)'
+        ? 'rgba(151, 178, 255, 0.16)'
         : 'rgba(255, 255, 255, 0.85)';
 
   return (

@@ -113,10 +113,10 @@ export default function BudgetScreen() {
           colors={[
             colors.heroDeepStart,
             colors.heroCobaltMid,
-            colors.primary,
-            colors.primaryGradientEnd,
+            colors.heroVioletEnd,
+            '#181247',
           ]}
-          locations={[0, 0.45, 0.85, 1]}
+          locations={[0, 0.42, 0.78, 1]}
           start={{ x: 0.1, y: 0 }}
           end={{ x: 0.9, y: 1 }}
           style={styles.heroHeader}
@@ -499,6 +499,8 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 32,
     borderBottomRightRadius: 32,
     paddingBottom: 22,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(151, 178, 255, 0.14)',
   },
   headerTop: {
     flexDirection: 'row',
