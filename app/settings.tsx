@@ -1,0 +1,413 @@
+import { useRouter } from 'expo-router';
+import React, { useMemo, useState } from 'react';
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import {
+  Button,
+  Card,
+  Chip,
+  ConfirmDialog,
+  SegmentedControl,
+  Slider,
+  Snackbar,
+  ToggleRow,
+} from '@/components';
+import { rebalanceCustomRatio } from '@/lib/calculations';
+import { BUDGET_PRESETS } from '@/lib/constants';
+import {
+  formatIndianIntegerString,
+  paiseToRupees,
+  parseRupeeInputToPaise,
+} from '@/lib/formatters';
+import { useFinanceStore } from '@/store';
+import { useAppTheme } from '@/theme';
+import { IncomeType, SplitRatio, ThemeMode } from '@/types';
+
+export default function SettingsScreen() {
+  const router = useRouter();
+  const { colors, typography, tabularNums, spacing, radii } = useAppTheme();
+
+  const settings = useFinanceStore((s) => s.settings);
+  const updateSettings = useFinanceStore((s) => s.updateSettings);
+  const toggleDemoData = useFinanceStore((s) => s.toggleDemoData);
+  const resetOnboardingDraftFromSettings = useFinanceStore(
+    (s) => s.resetOnboardingDraftFromSettings
+  );
+  const resetAllData = useFinanceStore((s) => s.resetAllData);
+  const isBusy = useFinanceStore((s) => s.isBusy);
+
+  const [nameInput, setNameInput] = useState(settings.userName);
+  const [incomeInput, setIncomeInput] = useState(() =>
+    String(Math.round(paiseToRupees(settings.defaultMonthlyIncomePaise)))
+  );
+  const [ratioDraft, setRatioDraft] = useState<SplitRatio>(settings.splitRatio);
+  const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const formattedIncome = useMemo(() => {
+    if (!incomeInput) return '';
+    const [whole = '0', dec] = incomeInput.split('.');
+    const grouped = formatIndianIntegerString(whole || '0');
+    return incomeInput.includes('.') ? `${grouped}.${dec ?? ''}` : grouped;
+  }, [incomeInput]);
+
+  const ratioChanged =
+    ratioDraft.needs !== settings.splitRatio.needs ||
+    ratioDraft.wants !== settings.splitRatio.wants ||
+    ratioDraft.savings !== settings.splitRatio.savings;
+
+  const handleSaveProfileAndIncome = async () => {
+    const parsedIncome = parseRupeeInputToPaise(incomeInput);
+    if (parsedIncome === null) {
+      setToast('Please enter a valid positive income');
+      return;
+    }
+    await updateSettings({
+      userName: nameInput.trim() || 'Anand',
+      defaultMonthlyIncomePaise: parsedIncome,
+    });
+    setToast('Profile and default income updated');
+  };
+
+  const handleSaveRatio = async () => {
+    await updateSettings({ splitRatio: ratioDraft });
+    setToast('Budget ratio updated for future income entries');
+  };
+
+  const handleThemeChange = async (mode: ThemeMode) => {
+    await updateSettings({ themeMode: mode });
+    setToast(`Theme set to ${mode}`);
+  };
+
+  const handleIncomeTypeChange = async (incomeType: IncomeType) => {
+    await updateSettings({ incomeType });
+    setToast('Income type updated');
+  };
+
+  const handleDemoToggle = async (enabled: boolean) => {
+    await toggleDemoData(enabled);
+    const updated = useFinanceStore.getState().settings;
+    setNameInput(updated.userName);
+    setIncomeInput(
+      String(Math.round(paiseToRupees(updated.defaultMonthlyIncomePaise)))
+    );
+    setRatioDraft(updated.splitRatio);
+    setToast(
+      enabled
+        ? 'Loaded ₹15,000 sample demo data'
+        : 'Cleared sample demo data'
+    );
+  };
+
+  const handleReplayOnboarding = () => {
+    resetOnboardingDraftFromSettings();
+    router.push('/(onboarding)/income');
+  };
+
+  const handleFinalReset = async () => {
+    setResetStep(0);
+    await resetAllData();
+    router.replace('/(onboarding)/index');
+  };
+
+  return (
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={{
+        padding: spacing.xl,
+        gap: spacing.lg,
+        paddingBottom: spacing.xxxl,
+      }}
+      keyboardShouldPersistTaps="handled"
+    >
+      {/* Profile & Income */}
+      <Card>
+        <Text style={[typography.heading, { color: colors.text }]}>
+          Profile & Income
+        </Text>
+        <Text
+          style={[
+            typography.caption,
+            { color: colors.muted, marginTop: 2, marginBottom: spacing.md },
+          ]}
+        >
+          Changes apply to future income entries only
+        </Text>
+
+        <Text style={[typography.caption, { color: colors.muted }]}>NAME</Text>
+        <TextInput
+          value={nameInput}
+          onChangeText={setNameInput}
+          placeholder="Your name"
+          placeholderTextColor={colors.muted}
+          accessibilityLabel="Your name"
+          style={[
+            typography.body,
+            styles.input,
+            {
+              color: colors.text,
+              backgroundColor: colors.surfaceElevated,
+              borderRadius: radii.chip,
+              marginTop: spacing.xs,
+              marginBottom: spacing.md,
+              paddingHorizontal: spacing.md,
+            },
+          ]}
+        />
+
+        <Text style={[typography.caption, { color: colors.muted }]}>
+          DEFAULT MONTHLY INCOME (₹)
+        </Text>
+        <View
+          style={[
+            styles.incomeRow,
+            {
+              backgroundColor: colors.surfaceElevated,
+              borderRadius: radii.chip,
+              marginTop: spacing.xs,
+              marginBottom: spacing.md,
+              paddingHorizontal: spacing.md,
+            },
+          ]}
+        >
+          <Text style={[typography.bodySemibold, { color: colors.primary }]}>
+            ₹
+          </Text>
+          <TextInput
+            value={formattedIncome}
+            onChangeText={(t) => {
+              const cleaned = t.replace(/[^0-9.]/g, '');
+              const parts = cleaned.split('.');
+              const whole = (parts[0] ?? '').slice(0, 9);
+              setIncomeInput(
+                parts.length > 1 ? `${whole}.${(parts[1] ?? '').slice(0, 2)}` : whole
+              );
+            }}
+            keyboardType="decimal-pad"
+            placeholder="15,000"
+            placeholderTextColor={colors.muted}
+            accessibilityLabel="Default monthly income"
+            style={[
+              typography.bodySemibold,
+              tabularNums,
+              styles.incomeField,
+              { color: colors.text },
+            ]}
+          />
+        </View>
+
+        <SegmentedControl<IncomeType>
+          value={settings.incomeType}
+          onChange={handleIncomeTypeChange}
+          options={[
+            { label: 'Fixed salary', value: 'fixed' },
+            { label: 'Irregular', value: 'irregular' },
+          ]}
+        />
+
+        <View style={{ marginTop: spacing.md }}>
+          <Button
+            label="Save profile & income"
+            variant="secondary"
+            fullWidth
+            onPress={handleSaveProfileAndIncome}
+          />
+        </View>
+      </Card>
+
+      {/* Budget Ratio */}
+      <Card>
+        <Text style={[typography.heading, { color: colors.text }]}>
+          Budget Split Ratio
+        </Text>
+        <Text
+          style={[
+            typography.caption,
+            { color: colors.muted, marginTop: 2, marginBottom: spacing.md },
+          ]}
+        >
+          Applies to new income deposits — past entries keep their snapshot
+        </Text>
+
+        <View style={styles.presetChips}>
+          {BUDGET_PRESETS.map((preset) => {
+            const active =
+              ratioDraft.needs === preset.ratio.needs &&
+              ratioDraft.wants === preset.ratio.wants &&
+              ratioDraft.savings === preset.ratio.savings;
+            return (
+              <Chip
+                key={preset.id}
+                label={preset.label}
+                selected={active}
+                onPress={() => setRatioDraft(preset.ratio)}
+              />
+            );
+          })}
+        </View>
+
+        <View style={{ marginTop: spacing.lg }}>
+          <Slider
+            label="Needs"
+            value={ratioDraft.needs}
+            color={colors.needs}
+            onChange={(val) =>
+              setRatioDraft((prev) => rebalanceCustomRatio(prev, 'needs', val))
+            }
+          />
+          <Slider
+            label="Wants"
+            value={ratioDraft.wants}
+            color={colors.wants}
+            onChange={(val) =>
+              setRatioDraft((prev) => rebalanceCustomRatio(prev, 'wants', val))
+            }
+          />
+          <Slider
+            label="Savings & Investing"
+            value={ratioDraft.savings}
+            color={colors.savings}
+            onChange={(val) =>
+              setRatioDraft((prev) => rebalanceCustomRatio(prev, 'savings', val))
+            }
+          />
+        </View>
+
+        {ratioChanged ? (
+          <Button
+            label="Save new split ratio"
+            fullWidth
+            onPress={handleSaveRatio}
+          />
+        ) : null}
+      </Card>
+
+      {/* Appearance & Currency */}
+      <Card>
+        <Text style={[typography.heading, { color: colors.text }]}>
+          Appearance
+        </Text>
+        <Text
+          style={[
+            typography.caption,
+            { color: colors.muted, marginTop: 2, marginBottom: spacing.md },
+          ]}
+        >
+          Currency: Indian Rupee (₹ INR)
+        </Text>
+        <SegmentedControl<ThemeMode>
+          value={settings.themeMode}
+          onChange={handleThemeChange}
+          options={[
+            { label: 'System', value: 'system' },
+            { label: 'Light', value: 'light' },
+            { label: 'Dark', value: 'dark' },
+          ]}
+        />
+      </Card>
+
+      {/* Demo Data & Onboarding */}
+      <Card>
+        <Text style={[typography.heading, { color: colors.text }]}>
+          Sample Data & Setup
+        </Text>
+        <View style={{ marginTop: spacing.sm }}>
+          <ToggleRow
+            title="Demo mode (₹15,000 sample data)"
+            subtitle="Fill Budgeto with a sample month of income, expenses, and goals"
+            value={settings.demoDataEnabled}
+            disabled={isBusy}
+            onValueChange={handleDemoToggle}
+          />
+        </View>
+        <View style={{ marginTop: spacing.md }}>
+          <Button
+            label="Re-run onboarding wizard"
+            variant="secondary"
+            fullWidth
+            onPress={handleReplayOnboarding}
+          />
+        </View>
+      </Card>
+
+      {/* Danger Zone */}
+      <Card>
+        <Text style={[typography.heading, { color: colors.danger }]}>
+          Reset Data
+        </Text>
+        <Text
+          style={[
+            typography.body,
+            { color: colors.muted, marginTop: spacing.xs, marginBottom: spacing.md },
+          ]}
+        >
+          Permanently clear all income entries, expenses, goals, and settings on
+          this device.
+        </Text>
+        <Button
+          label="Reset all data"
+          variant="danger"
+          fullWidth
+          onPress={() => setResetStep(1)}
+        />
+      </Card>
+
+      {/* Double confirmation */}
+      <ConfirmDialog
+        visible={resetStep === 1}
+        title="Reset all data?"
+        message="This will erase all your local Budgeto transactions, buckets, and goals."
+        confirmLabel="Continue"
+        destructive
+        onCancel={() => setResetStep(0)}
+        onConfirm={() => setResetStep(2)}
+      />
+
+      <ConfirmDialog
+        visible={resetStep === 2}
+        title="Are you completely sure?"
+        message="This action cannot be undone. Everything stored offline on this device will be wiped."
+        confirmLabel="Yes, wipe everything"
+        destructive
+        onCancel={() => setResetStep(0)}
+        onConfirm={handleFinalReset}
+      />
+
+      <Snackbar
+        visible={toast !== null}
+        message={toast ?? ''}
+        onDismiss={() => setToast(null)}
+        tone="success"
+      />
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  input: {
+    height: 46,
+  },
+  incomeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 46,
+  },
+  incomeField: {
+    flex: 1,
+    paddingLeft: 8,
+  },
+  presetChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+});
