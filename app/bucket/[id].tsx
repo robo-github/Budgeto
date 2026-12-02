@@ -16,9 +16,11 @@ import {
 } from '@/components';
 import { CategoryManagerSheet, MoveMoneySheet } from '@/features/buckets';
 import { QuickAddExpenseSheet } from '@/features/expenses';
+import { AddLoanSheet, PayEmiSheet } from '@/features/loans';
 import {
   computeBucketMonthlyTrend,
   computeMonthBucketSummaries,
+  getLoanDueStatus,
 } from '@/lib/calculations';
 import {
   formatCurrency,
@@ -26,8 +28,9 @@ import {
   toISODateString,
   toMonthKey,
 } from '@/lib/formatters';
-import { useFinanceStore } from '@/store';
+import { LoanPaymentUndoPayload, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
+import { Loan } from '@/types';
 
 export default function BucketDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,10 +41,17 @@ export default function BucketDetailScreen() {
   const incomes = useFinanceStore((s) => s.incomes);
   const expenses = useFinanceStore((s) => s.expenses);
   const bucketTransfers = useFinanceStore((s) => s.bucketTransfers);
+  const loans = useFinanceStore((s) => s.loans);
+  const undoLoanPayment = useFinanceStore((s) => s.undoLoanPayment);
 
   const [moveSheetOpen, setMoveSheetOpen] = useState(false);
   const [catSheetOpen, setCatSheetOpen] = useState(false);
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
+  const [addLoanOpen, setAddLoanOpen] = useState(false);
+  const [payingLoan, setPayingLoan] = useState<Loan | null>(null);
+  const [undoPayload, setUndoPayload] = useState<LoanPaymentUndoPayload | null>(
+    null
+  );
   const [toast, setToast] = useState<string | null>(null);
 
   const currentMonthKey = toMonthKey(toISODateString(new Date()));
@@ -248,6 +258,83 @@ export default function BucketDetailScreen() {
           </View>
         </Card>
 
+        {/* Dynamic Per-Loan Breakdown when viewing EMIs bucket */}
+        {bucket.type === 'emis' ? (
+          <Card>
+            <View style={styles.sectionHeader}>
+              <Text style={[typography.heading, { color: colors.text }]}>
+                Active Loans ({loans.filter((l) => l.outstandingPaise > 0).length})
+              </Text>
+              <Button
+                label="Add loan"
+                variant="ghost"
+                leftIcon={<Plus size={16} color={colors.emis} />}
+                onPress={() => setAddLoanOpen(true)}
+              />
+            </View>
+            {loans.filter((l) => l.outstandingPaise > 0).length > 0 ? (
+              <View style={{ gap: spacing.md, marginTop: spacing.sm }}>
+                {loans
+                  .filter((l) => l.outstandingPaise > 0)
+                  .map((loan) => {
+                    const due = getLoanDueStatus(loan);
+                    return (
+                      <View
+                        key={loan.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          paddingVertical: spacing.xs,
+                        }}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              typography.bodySemibold,
+                              { color: colors.text },
+                            ]}
+                          >
+                            {loan.name}
+                          </Text>
+                          <Text
+                            style={[typography.caption, { color: colors.muted }]}
+                          >
+                            {loan.type.replace('_', ' ')} •{' '}
+                            {due.status === 'paid'
+                              ? 'Paid this month'
+                              : due.status === 'overdue'
+                              ? `Overdue ${due.daysOverdue}d`
+                              : `Due ${formatDisplayDate(due.dueDateIso)}`}
+                          </Text>
+                        </View>
+                        <AmountText
+                          amountPaise={loan.emiPaise}
+                          variant="bodySemibold"
+                          color={colors.emis}
+                          style={{ marginRight: spacing.sm }}
+                        />
+                        {due.status !== 'paid' ? (
+                          <Button
+                            label="Pay"
+                            variant="secondary"
+                            onPress={() => setPayingLoan(loan)}
+                          />
+                        ) : (
+                          <Chip label="Paid" selected accentColor={colors.success} />
+                        )}
+                      </View>
+                    );
+                  })}
+              </View>
+            ) : (
+              <Text style={[typography.body, { color: colors.muted, marginTop: spacing.xs }]}>
+                No active loans yet. Tap Add loan to track Home, Bike, or Personal EMIs.
+              </Text>
+            )}
+          </Card>
+        ) : null}
+
         {/* Sub-categories */}
         <Card>
           <View style={styles.sectionHeader}>
@@ -374,10 +461,39 @@ export default function BucketDetailScreen() {
         onSaved={(msg) => setToast(msg)}
       />
 
+      <AddLoanSheet
+        visible={addLoanOpen}
+        onClose={() => setAddLoanOpen(false)}
+        onSaved={(name) => setToast(`Added loan: ${name}`)}
+      />
+
+      <PayEmiSheet
+        visible={payingLoan !== null}
+        onClose={() => setPayingLoan(null)}
+        loan={payingLoan}
+        onPaid={(msg, undo) => {
+          setUndoPayload(undo);
+          setToast(msg);
+        }}
+      />
+
       <Snackbar
         visible={toast !== null}
         message={toast ?? ''}
-        onDismiss={() => setToast(null)}
+        durationMs={undoPayload ? 10000 : 4000}
+        actionLabel={undoPayload ? 'Undo' : undefined}
+        onAction={
+          undoPayload
+            ? () => {
+                void undoLoanPayment(undoPayload);
+                setUndoPayload(null);
+              }
+            : undefined
+        }
+        onDismiss={() => {
+          setToast(null);
+          setUndoPayload(null);
+        }}
         tone="success"
       />
     </>

@@ -26,6 +26,7 @@ import { AddGigSheet, ManageStreamsSheet } from '@/features/income';
 import {
   calculateGigSummary,
   computeMonthBucketSummaries,
+  filterVisibleBucketSummaries,
 } from '@/lib/calculations';
 import { formatCurrency, toISODateString, toMonthKey } from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
@@ -41,6 +42,7 @@ export default function BudgetScreen() {
   const incomes = useFinanceStore((s) => s.incomes);
   const expenses = useFinanceStore((s) => s.expenses);
   const bucketTransfers = useFinanceStore((s) => s.bucketTransfers);
+  const loans = useFinanceStore((s) => s.loans);
   const confirmSalaryStream = useFinanceStore((s) => s.confirmSalaryStream);
 
   const [moveSheetOpen, setMoveSheetOpen] = useState(false);
@@ -63,9 +65,19 @@ export default function BudgetScreen() {
     [buckets, incomes, expenses, bucketTransfers, currentMonthKey]
   );
 
+  const visibleBuckets = useMemo(
+    () =>
+      filterVisibleBucketSummaries({
+        summaries: bucketSummaries,
+        loans,
+        settings,
+      }),
+    [bucketSummaries, loans, settings]
+  );
+
   const totalAllocatedPaise = useMemo(
-    () => bucketSummaries.reduce((sum, b) => sum + b.allocatedPaise, 0),
-    [bucketSummaries]
+    () => visibleBuckets.reduce((sum, b) => sum + b.allocatedPaise, 0),
+    [visibleBuckets]
   );
 
   const gigSummary = useMemo(
@@ -104,7 +116,7 @@ export default function BudgetScreen() {
         {/* Donut */}
         <Card style={{ marginTop: spacing.xl, alignItems: 'center' }}>
           <DonutChart
-            slices={bucketSummaries.map((b) => ({
+            slices={visibleBuckets.map((b) => ({
               id: b.bucketId,
               label: b.name,
               value:
@@ -164,9 +176,9 @@ export default function BudgetScreen() {
           </View>
         </Card>
 
-        {/* 5 Buckets */}
+        {/* Visible Buckets */}
         <View style={{ marginTop: spacing.xl }}>
-          {bucketSummaries.map((bucket) => (
+          {visibleBuckets.map((bucket) => (
             <BucketCard
               key={bucket.bucketId}
               name={bucket.name}
@@ -179,9 +191,10 @@ export default function BudgetScreen() {
           ))}
         </View>
 
-        {/* Gig / Delivery Profit & Weekly Chart */}
-        {gigSummary.entryCount > 0 ||
-        incomeStreams.some((s) => s.type === 'gig') ? (
+        {/* Gig / Delivery Profit & Weekly Chart (only if enabled or logged) */}
+        {settings.enabledModules.gigWork ||
+        gigSummary.entryCount > 0 ||
+        incomeStreams.some((s) => s.active && s.type === 'gig') ? (
           <Card style={{ marginTop: spacing.md }}>
             <View style={styles.sectionHeader}>
               <View style={styles.titleWithIcon}>
@@ -315,14 +328,15 @@ export default function BudgetScreen() {
                         {stream.name}
                       </Text>
                       <Text style={[typography.caption, { color: colors.muted }]}>
-                        {stream.type === 'salary'
-                          ? `Salary • Day ${stream.creditDayOfMonth ?? 1} • ${formatCurrency(
-                              stream.defaultAmountPaise
-                            )}`
-                          : 'Variable gig stream'}
+                        {stream.type === 'salary' || stream.type === 'rental'
+                          ? `${stream.type.toUpperCase()} • Day ${
+                              stream.creditDayOfMonth ?? 1
+                            } • ${formatCurrency(stream.defaultAmountPaise)}`
+                          : `${stream.type.toUpperCase()} • Variable stream`}
                       </Text>
                     </View>
-                    {stream.type === 'salary' ? (
+                    {(stream.type === 'salary' || stream.type === 'rental') &&
+                    stream.defaultAmountPaise > 0 ? (
                       <Button
                         label={confirmedThisMonth ? 'Received' : 'Confirm'}
                         variant={confirmedThisMonth ? 'ghost' : 'secondary'}
@@ -344,7 +358,7 @@ export default function BudgetScreen() {
       <MoveMoneySheet
         visible={moveSheetOpen}
         onClose={() => setMoveSheetOpen(false)}
-        bucketSummaries={bucketSummaries}
+        bucketSummaries={visibleBuckets}
         onMoved={(msg) => setToast(msg)}
       />
 

@@ -35,11 +35,13 @@ import {
 } from '@/components';
 import { QuickAddExpenseSheet } from '@/features/expenses';
 import { AddGigSheet, AddIncomeSheet } from '@/features/income';
-import { PayEmiSheet } from '@/features/loans';
+import { PayEmiSheet, PickLoanToPaySheet } from '@/features/loans';
 import {
   computeMonthBucketSummaries,
+  filterVisibleBucketSummaries,
   getEmiFundingStatus,
   getLoanDueStatus,
+  getVisibleQuickActions,
 } from '@/lib/calculations';
 import {
   formatCurrency,
@@ -83,6 +85,7 @@ export default function HomeScreen() {
   const [incomeSheetOpen, setIncomeSheetOpen] = useState(false);
   const [gigSheetOpen, setGigSheetOpen] = useState(false);
   const [expenseSheetOpen, setExpenseSheetOpen] = useState(false);
+  const [pickLoanSheetOpen, setPickLoanSheetOpen] = useState(false);
   const [payingLoan, setPayingLoan] = useState<Loan | null>(null);
   const [loanUndoPayload, setLoanUndoPayload] =
     useState<LoanPaymentUndoPayload | null>(null);
@@ -102,6 +105,26 @@ export default function HomeScreen() {
         monthKey: currentMonthKey,
       }),
     [buckets, incomes, expenses, bucketTransfers, currentMonthKey]
+  );
+
+  const visibleBuckets = useMemo(
+    () =>
+      filterVisibleBucketSummaries({
+        summaries: bucketSummaries,
+        loans,
+        settings,
+      }),
+    [bucketSummaries, loans, settings]
+  );
+
+  const visibleQuickActions = useMemo(
+    () =>
+      getVisibleQuickActions({
+        settings,
+        incomeStreams,
+        loans,
+      }),
+    [settings, incomeStreams, loans]
   );
 
   const monthStats = useMemo(() => {
@@ -186,13 +209,14 @@ export default function HomeScreen() {
     settings.defaultMonthlyIncomePaise,
   ]);
 
-  // Salary arrival prompt when credit day has passed and not yet confirmed this month
+  // Scheduled fixed stream arrival prompt (Salary / Rental) when credit day has passed
   const pendingSalaryStream = useMemo(() => {
     const dayOfMonth = now.getDate();
     return incomeStreams.find(
       (s) =>
         s.active &&
-        s.type === 'salary' &&
+        (s.type === 'salary' || s.type === 'rental') &&
+        s.defaultAmountPaise > 0 &&
         (s.creditDayOfMonth ?? 1) <= dayOfMonth &&
         s.lastConfirmedMonth !== currentMonthKey
     );
@@ -590,7 +614,7 @@ export default function HomeScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={{ gap: spacing.sm, paddingTop: spacing.md }}
         >
-          {bucketSummaries.map((bucket) => (
+          {visibleBuckets.map((bucket) => (
             <View key={bucket.bucketId} style={{ width: 126 }}>
               <BucketCard
                 name={bucket.name}
@@ -695,54 +719,66 @@ export default function HomeScreen() {
         )}
       </ScrollView>
 
-      {/* Section 15 Floating "+" Speed Dial */}
+      {/* Dynamic Adaptive Floating "+" Speed Dial */}
       {fabOpen ? (
         <View style={styles.fabMenu}>
-          <FabOption
-            label="Add income"
-            icon={<ArrowDownLeft size={18} color={colors.success} />}
-            onPress={() => {
-              setFabOpen(false);
-              setIncomeSheetOpen(true);
-            }}
-          />
-          <FabOption
-            label="Add delivery earnings"
-            icon={<Bike size={18} color={colors.primary} />}
-            onPress={() => {
-              setFabOpen(false);
-              setGigSheetOpen(true);
-            }}
-          />
-          <FabOption
-            label="Add expense"
-            icon={<ArrowUpRight size={18} color={colors.danger} />}
-            onPress={() => {
-              setFabOpen(false);
-              setExpenseSheetOpen(true);
-            }}
-          />
-          <FabOption
-            label="Add trade"
-            icon={<CandlestickChart size={18} color={colors.trading} />}
-            onPress={() => {
-              setFabOpen(false);
-              setSnackbarMessage('Trades journal arrives in Milestone 7');
-            }}
-          />
-          <FabOption
-            label="Pay EMI"
-            icon={<CreditCard size={18} color={colors.emis} />}
-            onPress={() => {
-              setFabOpen(false);
-              const nextLoan = monthStats.upcomingLoans[0] ?? loans[0];
-              if (nextLoan) {
-                setPayingLoan(nextLoan);
-              } else {
-                router.push('/loans');
-              }
-            }}
-          />
+          {visibleQuickActions.includes('add_income') ? (
+            <FabOption
+              label="Add income"
+              icon={<ArrowDownLeft size={18} color={colors.success} />}
+              onPress={() => {
+                setFabOpen(false);
+                setIncomeSheetOpen(true);
+              }}
+            />
+          ) : null}
+          {visibleQuickActions.includes('add_gig') ? (
+            <FabOption
+              label="Add delivery earnings"
+              icon={<Bike size={18} color={colors.primary} />}
+              onPress={() => {
+                setFabOpen(false);
+                setGigSheetOpen(true);
+              }}
+            />
+          ) : null}
+          {visibleQuickActions.includes('add_expense') ? (
+            <FabOption
+              label="Add expense"
+              icon={<ArrowUpRight size={18} color={colors.danger} />}
+              onPress={() => {
+                setFabOpen(false);
+                setExpenseSheetOpen(true);
+              }}
+            />
+          ) : null}
+          {visibleQuickActions.includes('add_trade') ? (
+            <FabOption
+              label="Add trade"
+              icon={<CandlestickChart size={18} color={colors.trading} />}
+              onPress={() => {
+                setFabOpen(false);
+                setSnackbarMessage('Trades journal arrives in Milestone 7');
+              }}
+            />
+          ) : null}
+          {visibleQuickActions.includes('pay_emi') ? (
+            <FabOption
+              label="Pay EMI"
+              icon={<CreditCard size={18} color={colors.emis} />}
+              onPress={() => {
+                setFabOpen(false);
+                const activeLoans = loans.filter((l) => l.outstandingPaise > 0);
+                if (activeLoans.length > 1) {
+                  setPickLoanSheetOpen(true);
+                } else if (activeLoans[0]) {
+                  setPayingLoan(activeLoans[0]);
+                } else {
+                  router.push('/loans');
+                }
+              }}
+            />
+          ) : null}
         </View>
       ) : null}
 
@@ -796,6 +832,13 @@ export default function HomeScreen() {
           setLoanUndoPayload(undo);
           setSnackbarMessage(msg);
         }}
+      />
+
+      <PickLoanToPaySheet
+        visible={pickLoanSheetOpen}
+        onClose={() => setPickLoanSheetOpen(false)}
+        loans={loans}
+        onSelectLoan={(loan) => setPayingLoan(loan)}
       />
 
       <Snackbar
