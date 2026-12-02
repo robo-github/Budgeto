@@ -1,3 +1,4 @@
+import { assertStartupEnv } from '../src/config/env';
 import {
   signAccessToken,
   verifyAccessToken,
@@ -50,5 +51,20 @@ describe('Budgeto Phase 2 Backend helpers', () => {
       settings: {},
     });
     expect(invalid.success).toBe(false);
+  });
+
+  it('rejects unresolved <cluster> placeholders in MONGODB_URI on startup', () => {
+    expect(() =>
+      assertStartupEnv({
+        port: 4000,
+        corsOrigin: '*',
+        mongodbUri:
+          'mongodb+srv://user:pass@<cluster>.mongodb.net/budgeto?retryWrites=true&w=majority',
+        jwtSecret: 'a-very-secure-secret-key-at-least-32-chars',
+        googleClientIds: [],
+        metalpriceApiKey: '',
+        twelvedataApiKey: '',
+      })
+    ).toThrow(/Unresolved placeholder "<cluster>"/);
   });
 });

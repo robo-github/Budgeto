@@ -47,9 +47,13 @@ export function loadEnv(): ServerEnv {
 }
 
 export function assertStartupEnv(env: ServerEnv): void {
-  if (!env.mongodbUri || env.mongodbUri.includes('<username>')) {
+  const placeholderMatch = env.mongodbUri.match(/<[^>\s]+>/);
+  if (!env.mongodbUri || placeholderMatch) {
+    const hint = placeholderMatch
+      ? ` Unresolved placeholder "${placeholderMatch[0]}" found — paste your exact Atlas connection string from Atlas -> Connect -> Drivers.`
+      : '';
     throw new Error(
-      'Missing valid MONGODB_URI in server/.env. Copy server/.env.example to server/.env and add your MongoDB Atlas connection string.'
+      `Missing valid MONGODB_URI in server/.env.${hint}`
     );
   }
   if (!env.jwtSecret || env.jwtSecret.length < 16 || env.jwtSecret.startsWith('replace-')) {

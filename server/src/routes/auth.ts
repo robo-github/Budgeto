@@ -11,6 +11,7 @@ import {
   signAccessToken,
 } from '../middleware/auth';
 import { UserModel, IUser } from '../models/User';
+import { asyncHandler } from '../utils/asyncHandler';
 
 const registerSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -42,7 +43,10 @@ export function createAuthRouter(env: ServerEnv): Router {
   const googleClient = new OAuth2Client();
   const requireAuth = createRequireAuth(env.jwtSecret);
 
-  router.post('/register', authRateLimiter, async (req: Request, res: Response) => {
+  router.post(
+    '/register',
+    authRateLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
     const parsed = registerSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({
@@ -72,13 +76,17 @@ export function createAuthRouter(env: ServerEnv): Router {
       { sub: String(created._id), email: created.email },
       env.jwtSecret
     );
-    res.status(201).json({
-      token,
-      user: sanitizeUser(created),
-    });
-  });
+      res.status(201).json({
+        token,
+        user: sanitizeUser(created),
+      });
+    })
+  );
 
-  router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
+  router.post(
+    '/login',
+    authRateLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Valid email and password are required' });
@@ -106,13 +114,17 @@ export function createAuthRouter(env: ServerEnv): Router {
       { sub: String(user._id), email: user.email },
       env.jwtSecret
     );
-    res.json({
-      token,
-      user: sanitizeUser(user),
-    });
-  });
+      res.json({
+        token,
+        user: sanitizeUser(user),
+      });
+    })
+  );
 
-  router.post('/google', authRateLimiter, async (req: Request, res: Response) => {
+  router.post(
+    '/google',
+    authRateLimiter,
+    asyncHandler(async (req: Request, res: Response) => {
     if (env.googleClientIds.length === 0) {
       res.status(503).json({
         error:
@@ -175,16 +187,20 @@ export function createAuthRouter(env: ServerEnv): Router {
     } catch {
       res.status(401).json({ error: 'Invalid or expired Google token' });
     }
-  });
+  }));
 
-  router.get('/me', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
-    const user = await UserModel.findById(req.userId);
-    if (!user) {
-      res.status(404).json({ error: 'User not found' });
-      return;
-    }
-    res.json({ user: sanitizeUser(user) });
-  });
+  router.get(
+    '/me',
+    requireAuth,
+    asyncHandler<AuthenticatedRequest>(async (req, res) => {
+      const user = await UserModel.findById(req.userId);
+      if (!user) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+      res.json({ user: sanitizeUser(user) });
+    })
+  );
 
   return router;
 }
