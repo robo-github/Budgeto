@@ -1,0 +1,53 @@
+{
+  "lastUpdated": "2026-06-01",
+  "note": "Interest rates change periodically. Always verify current rates with your bank or post office before investing.",
+  "ppf": {
+    "name": "Public Provident Fund (PPF)",
+    "ratePercent": 7.1,
+    "compounding": "Annual"
+  },
+  "fdRates": [
+    {
+      "id": "sbi-fd",
+      "institution": "SBI Bank FD (1–2 yr)",
+      "ratePercent": 6.8,
+      "seniorExtraPercent": 0.5
+    },
+    {
+      "id": "hdfc-fd",
+      "institution": "HDFC Bank FD (18–21 mo)",
+      "ratePercent": 7.05,
+      "seniorExtraPercent": 0.5
+    },
+    {
+      "id": "icici-fd",
+      "institution": "ICICI Bank FD (15–18 mo)",
+      "ratePercent": 7.0,
+      "seniorExtraPercent": 0.5
+    },
+    {
+      "id": "po-td",
+      "institution": "Post Office Time Deposit (5 yr)",
+      "ratePercent": 7.5,
+      "seniorExtraPercent": 0
+    }
+  ],
+  "rdRates": [
+    {
+      "id": "po-rd",
+      "institution": "Post Office 5Y RD",
+      "ratePercent": 6.7
+    },
+    {
+      "id": "sbi-rd",
+      "institution": "SBI Bank RD (1–2 yr)",
+      "ratePercent": 6.8
+    },
+    {
+      "id": "hdfc-rd",
+      "institution": "HDFC Bank RD (12–24 mo)",
+      "ratePercent": 7.0
+    }
+  ]
+}
+
