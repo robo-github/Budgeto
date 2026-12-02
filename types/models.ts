@@ -108,6 +108,7 @@ export interface UserSettings {
   enabledModules: EnabledModules;
   taxSetAsidePercent: number;
   monthlyTradingCapPaise: number;
+  monthlyMaxLossPaise?: number;
   updatedAt: string;
 }
 
@@ -237,6 +238,48 @@ export interface Loan {
   lastPaidMonth?: string;
 }
 
+export type TradeInstrument = 'stock' | 'fno' | 'crypto' | 'other';
+export type TradeSide = 'buy' | 'sell';
+export type TradeTag = 'intraday' | 'swing' | 'long_term';
+
+export interface TradeEntry {
+  id: string;
+  /** ISO-8601 date string (YYYY-MM-DD) */
+  date: string;
+  instrument: TradeInstrument;
+  symbol: string;
+  side: TradeSide;
+  quantity: number;
+  entryPricePaise: number;
+  exitPricePaise: number;
+  chargesPaise: number;
+  realizedPnlPaise: number;
+  tag: TradeTag;
+  notes?: string;
+  createdAt: string;
+}
+
+export type HoldingType =
+  | 'mutual_fund_sip'
+  | 'stock'
+  | 'fd'
+  | 'rd'
+  | 'gold'
+  | 'ppf';
+
+export interface Holding {
+  id: string;
+  name: string;
+  type: HoldingType;
+  investedPaise: number;
+  currentValuePaise: number;
+  schemeCode?: string;
+  units?: number;
+  sipDayOfMonth?: number;
+  notes?: string;
+  updatedAt: string;
+}
+
 export interface AppDataSnapshot {
   version: number;
   exportedAt: string;
@@ -251,4 +294,6 @@ export interface AppDataSnapshot {
   goalContributions: GoalContribution[];
   recurringExpenses: RecurringExpense[];
   loans: Loan[];
+  trades?: TradeEntry[];
+  holdings?: Holding[];
 }

@@ -1,0 +1,151 @@
+import {
+  analyzeTrades,
+  computeTradeRealizedPnlPaise,
+  getNextSipDueInfo,
+  summarizeHoldings,
+} from '@/lib/calculations';
+import { Holding, TradeEntry } from '@/types';
+
+describe('Trading journal analytics & long-term holdings calculations', () => {
+  it('computes realized P&L accurately for long (buy) and short (sell) trades after brokerage', () => {
+    // Buy 10 @ ₹100 (10,000p), sell @ ₹125 (12,500p), charges ₹40 (4,000p) -> (2,500*10) - 4,000 = 21,000p
+    expect(
+      computeTradeRealizedPnlPaise({
+        side: 'buy',
+        quantity: 10,
+        entryPricePaise: 10_000,
+        exitPricePaise: 12_500,
+        chargesPaise: 4_000,
+      })
+    ).toBe(21_000);
+
+    // Short sell 20 @ ₹200 (20,000p), buy back @ ₹180 (18,000p), charges ₹50 (5,000p) -> 40,000 - 5,000 = 35,000p
+    expect(
+      computeTradeRealizedPnlPaise({
+        side: 'sell',
+        quantity: 20,
+        entryPricePaise: 20_000,
+        exitPricePaise: 18_000,
+        chargesPaise: 5_000,
+      })
+    ).toBe(35_000);
+  });
+
+  it('calculates win rate, average win/loss, biggest loss, max loss trigger, and rule insights', () => {
+    const trades: TradeEntry[] = [
+      {
+        id: 't1',
+        date: '2026-06-02',
+        instrument: 'fno',
+        symbol: 'NIFTY',
+        side: 'buy',
+        quantity: 50,
+        entryPricePaise: 10_000,
+        exitPricePaise: 12_000,
+        chargesPaise: 5_000,
+        realizedPnlPaise: 95_000, // +950 INR
+        tag: 'swing',
+        createdAt: '2026-06-02T10:00:00.000Z',
+      },
+      {
+        id: 't2',
+        date: '2026-06-05',
+        instrument: 'fno',
+        symbol: 'BANKNIFTY',
+        side: 'buy',
+        quantity: 15,
+        entryPricePaise: 20_000,
+        exitPricePaise: 12_000,
+        chargesPaise: 5_000,
+        realizedPnlPaise: -125_000, // -1250 INR (intraday)
+        tag: 'intraday',
+        createdAt: '2026-06-05T11:00:00.000Z',
+      },
+      {
+        id: 't3',
+        date: '2026-06-06',
+        instrument: 'stock',
+        symbol: 'TATA',
+        side: 'buy',
+        quantity: 10,
+        entryPricePaise: 50_000,
+        exitPricePaise: 46_000,
+        chargesPaise: 2_000,
+        realizedPnlPaise: -42_000, // -420 INR (intraday)
+        tag: 'intraday',
+        createdAt: '2026-06-06T14:00:00.000Z',
+      },
+    ];
+
+    const summary = analyzeTrades({
+      trades,
+      monthlyTradingCapPaise: 300_000, // ₹3,000 cap
+      monthlyMaxLossPaise: 60_000, // ₹600 limit -> breached (-720 net)
+      currentMonthKey: '2026-06',
+      todayIso: '2026-06-06',
+    });
+
+    expect(summary.totalPnlPaise).toBe(-72_000);
+    expect(summary.monthPnlPaise).toBe(-72_000);
+    expect(summary.todayPnlPaise).toBe(-42_000);
+    expect(summary.winCount).toBe(1);
+    expect(summary.lossCount).toBe(2);
+    expect(summary.winRatePercent).toBe(33);
+    expect(summary.avgWinPaise).toBe(95_000);
+    expect(summary.avgLossPaise).toBe(83_500);
+    expect(summary.biggestWinPaise).toBe(95_000);
+    expect(summary.biggestLossPaise).toBe(125_000);
+    expect(summary.lossLimitReached).toBe(true);
+    expect(summary.capitalLostPercent).toBe(24);
+    expect(summary.cumulativeSeries.map((c) => c.cumulativePnlPaise)).toEqual([
+      95_000,
+      -30_000,
+      -72_000,
+    ]);
+    expect(summary.monthlyBars).toHaveLength(6);
+    expect(summary.insights.some((i) => i.includes('intraday'))).toBe(true);
+    expect(summary.insights.some((i) => i.includes('Stop trading'))).toBe(true);
+  });
+
+  it('summarizes long-term holdings portfolio, total gain, and allocation percentages', () => {
+    const holdings: Holding[] = [
+      {
+        id: 'h1',
+        name: 'Nifty 50 Index Fund',
+        type: 'mutual_fund_sip',
+        investedPaise: 500_000,
+        currentValuePaise: 600_000,
+        sipDayOfMonth: 10,
+        updatedAt: '2026-06-01T00:00:00.000Z',
+      },
+      {
+        id: 'h2',
+        name: 'SBI Bank FD',
+        type: 'fd',
+        investedPaise: 400_000,
+        currentValuePaise: 400_000,
+        updatedAt: '2026-06-01T00:00:00.000Z',
+      },
+    ];
+
+    const summary = summarizeHoldings(holdings);
+    expect(summary.totalInvestedPaise).toBe(900_000);
+    expect(summary.totalCurrentValuePaise).toBe(1_000_000);
+    expect(summary.gainPaise).toBe(100_000);
+    expect(summary.gainPercent).toBe(11.1);
+    expect(summary.allocationSlices).toHaveLength(2);
+    expect(summary.allocationSlices[0]?.type).toBe('mutual_fund_sip');
+    expect(summary.allocationSlices[0]?.percent).toBe(60);
+    expect(summary.allocationSlices[1]?.percent).toBe(40);
+  });
+
+  it('computes next SIP reminder date accurately', () => {
+    const onDue = getNextSipDueInfo(10, new Date(2026, 5, 10));
+    expect(onDue.daysLeft).toBe(0);
+    expect(onDue.label).toContain('Due today');
+
+    const beforeDue = getNextSipDueInfo(15, new Date(2026, 5, 10));
+    expect(beforeDue.daysLeft).toBe(5);
+  });
+});
+

@@ -6,3 +6,4 @@ export * from './goals';
 export * from './loans';
 export * from './recurring';
 export * from './split';
+export * from './trading';
