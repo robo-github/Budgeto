@@ -6,10 +6,12 @@ import {
   Expense,
   Goal,
   GoalContribution,
+  Holding,
   IncomeEntry,
   IncomeStream,
   Loan,
   RecurringExpense,
+  TradeEntry,
   UserSettings,
 } from '@/types';
 
@@ -38,6 +40,10 @@ export interface IFinanceRepository {
   deleteRecurringExpense(recurringId: string): Promise<void>;
   upsertLoan(loan: Loan): Promise<void>;
   deleteLoan(loanId: string): Promise<void>;
+  upsertTrade(trade: TradeEntry): Promise<void>;
+  deleteTrade(tradeId: string): Promise<void>;
+  upsertHolding(holding: Holding): Promise<void>;
+  deleteHolding(holdingId: string): Promise<void>;
   importSnapshot(snapshot: AppDataSnapshot): Promise<void>;
   resetAll(): Promise<void>;
 }

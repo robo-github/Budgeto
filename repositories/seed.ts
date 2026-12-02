@@ -12,10 +12,12 @@ import {
   Expense,
   Goal,
   GoalContribution,
+  Holding,
   IncomeEntry,
   IncomeStream,
   Loan,
   RecurringExpense,
+  TradeEntry,
   UserSettings,
 } from '@/types';
 
@@ -46,6 +48,7 @@ export function createDefaultSettings(): UserSettings {
     },
     taxSetAsidePercent: 10,
     monthlyTradingCapPaise: 300_000,
+    monthlyMaxLossPaise: 150_000,
     updatedAt: new Date().toISOString(),
   };
 }
@@ -65,6 +68,8 @@ export function createEmptySnapshot(): AppDataSnapshot {
     goalContributions: [],
     recurringExpenses: [],
     loans: [],
+    trades: [],
+    holdings: [],
   };
 }
 
@@ -109,6 +114,8 @@ export function normalizeSnapshot(raw: Partial<AppDataSnapshot>): AppDataSnapsho
     goalContributions: raw.goalContributions ?? [],
     recurringExpenses: raw.recurringExpenses ?? [],
     loans: raw.loans ?? [],
+    trades: raw.trades ?? [],
+    holdings: raw.holdings ?? [],
   };
 }
 
@@ -353,6 +360,30 @@ export function createDemoSnapshot(
     },
   ];
 
+  const holdings: Holding[] = [
+    {
+      id: 'demo-holding-nifty',
+      name: 'Nifty 50 Index SIP',
+      type: 'mutual_fund_sip',
+      investedPaise: 1_200_000,
+      currentValuePaise: 1_395_000,
+      sipDayOfMonth: 10,
+      notes: 'Long-term core index allocation',
+      updatedAt: new Date().toISOString(),
+    },
+    {
+      id: 'demo-holding-ppf',
+      name: 'Public Provident Fund (PPF)',
+      type: 'ppf',
+      investedPaise: 1_000_000,
+      currentValuePaise: 1_071_000,
+      notes: 'Tax-exempt debt cushion',
+      updatedAt: new Date().toISOString(),
+    },
+  ];
+
+  const trades: TradeEntry[] = [];
+
   return {
     version: SNAPSHOT_VERSION,
     exportedAt: new Date().toISOString(),
@@ -367,5 +398,7 @@ export function createDemoSnapshot(
     goalContributions,
     recurringExpenses,
     loans,
+    trades,
+    holdings,
   };
 }

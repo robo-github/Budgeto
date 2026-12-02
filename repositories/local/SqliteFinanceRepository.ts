@@ -8,10 +8,12 @@ import {
   Expense,
   Goal,
   GoalContribution,
+  Holding,
   IncomeEntry,
   IncomeStream,
   Loan,
   RecurringExpense,
+  TradeEntry,
   UserSettings,
 } from '@/types';
 
@@ -94,6 +96,15 @@ export class SqliteFinanceRepository implements IFinanceRepository {
         id TEXT PRIMARY KEY NOT NULL,
         payload TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS trades (
+        id TEXT PRIMARY KEY NOT NULL,
+        date TEXT NOT NULL,
+        payload TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS holdings (
+        id TEXT PRIMARY KEY NOT NULL,
+        payload TEXT NOT NULL
+      );
     `);
 
     const existing = await db.getFirstAsync<KeyValueRow>(
@@ -142,6 +153,12 @@ export class SqliteFinanceRepository implements IFinanceRepository {
     const loanRows = await db.getAllAsync<KeyValueRow>(
       'SELECT id, payload FROM loans'
     );
+    const tradeRows = await db.getAllAsync<KeyValueRow>(
+      'SELECT id, payload FROM trades ORDER BY date DESC'
+    );
+    const holdingRows = await db.getAllAsync<KeyValueRow>(
+      'SELECT id, payload FROM holdings'
+    );
 
     return normalizeSnapshot({
       settings: settingsRow
@@ -169,6 +186,8 @@ export class SqliteFinanceRepository implements IFinanceRepository {
         (r) => JSON.parse(r.payload) as RecurringExpense
       ),
       loans: loanRows.map((r) => JSON.parse(r.payload) as Loan),
+      trades: tradeRows.map((r) => JSON.parse(r.payload) as TradeEntry),
+      holdings: holdingRows.map((r) => JSON.parse(r.payload) as Holding),
     });
   }
 
@@ -328,6 +347,36 @@ export class SqliteFinanceRepository implements IFinanceRepository {
     await db.runAsync('DELETE FROM loans WHERE id = ?', [loanId]);
   }
 
+  async upsertTrade(trade: TradeEntry): Promise<void> {
+    await this.initialize();
+    const db = await this.getDb();
+    await db.runAsync(
+      'INSERT OR REPLACE INTO trades (id, date, payload) VALUES (?, ?, ?)',
+      [trade.id, trade.date, JSON.stringify(trade)]
+    );
+  }
+
+  async deleteTrade(tradeId: string): Promise<void> {
+    await this.initialize();
+    const db = await this.getDb();
+    await db.runAsync('DELETE FROM trades WHERE id = ?', [tradeId]);
+  }
+
+  async upsertHolding(holding: Holding): Promise<void> {
+    await this.initialize();
+    const db = await this.getDb();
+    await db.runAsync(
+      'INSERT OR REPLACE INTO holdings (id, payload) VALUES (?, ?)',
+      [holding.id, JSON.stringify(holding)]
+    );
+  }
+
+  async deleteHolding(holdingId: string): Promise<void> {
+    await this.initialize();
+    const db = await this.getDb();
+    await db.runAsync('DELETE FROM holdings WHERE id = ?', [holdingId]);
+  }
+
   async importSnapshot(rawSnapshot: AppDataSnapshot): Promise<void> {
     const snapshot = normalizeSnapshot(rawSnapshot);
     const db = await this.getDb();
@@ -343,6 +392,8 @@ export class SqliteFinanceRepository implements IFinanceRepository {
       await db.runAsync('DELETE FROM goal_contributions');
       await db.runAsync('DELETE FROM recurring_expenses');
       await db.runAsync('DELETE FROM loans');
+      await db.runAsync('DELETE FROM trades');
+      await db.runAsync('DELETE FROM holdings');
 
       await db.runAsync('INSERT INTO settings (id, payload) VALUES (?, ?)', [
         snapshot.settings.id,
@@ -412,6 +463,18 @@ export class SqliteFinanceRepository implements IFinanceRepository {
         await db.runAsync('INSERT INTO loans (id, payload) VALUES (?, ?)', [
           loan.id,
           JSON.stringify(loan),
+        ]);
+      }
+      for (const trade of snapshot.trades ?? []) {
+        await db.runAsync(
+          'INSERT INTO trades (id, date, payload) VALUES (?, ?, ?)',
+          [trade.id, trade.date, JSON.stringify(trade)]
+        );
+      }
+      for (const holding of snapshot.holdings ?? []) {
+        await db.runAsync('INSERT INTO holdings (id, payload) VALUES (?, ?)', [
+          holding.id,
+          JSON.stringify(holding),
         ]);
       }
     });

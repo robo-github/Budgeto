@@ -29,6 +29,7 @@ import {
   FixedExpenseItem,
   Goal,
   GoalContribution,
+  Holding,
   IncomeEntry,
   IncomeSource,
   IncomeStream,
@@ -38,6 +39,7 @@ import {
   RecurringExpense,
   SplitRatio,
   SplitSnapshot,
+  TradeEntry,
   UserSettings,
 } from '@/types';
 
@@ -94,6 +96,8 @@ interface FinanceStoreState {
   goalContributions: GoalContribution[];
   recurringExpenses: RecurringExpense[];
   loans: Loan[];
+  trades: TradeEntry[];
+  holdings: Holding[];
   onboardingDraft: OnboardingDraft;
   lastAutoPostedCount: number;
 
@@ -184,6 +188,16 @@ interface FinanceStoreState {
   }) => Promise<{ goal: Goal; justCompleted: boolean } | null>;
   syncEmergencyFundGoal: () => Promise<Goal>;
   applyPrioritySavingsToGoals: (savingsPaise: number) => Promise<number>;
+
+  upsertTrade: (trade: TradeEntry) => Promise<TradeEntry>;
+  deleteTrade: (tradeId: string) => Promise<void>;
+  withdrawTradingProfitToBudget: (input: {
+    amountPaise: number;
+    note?: string;
+    date?: string;
+  }) => Promise<IncomeEntry>;
+  upsertHolding: (holding: Holding) => Promise<Holding>;
+  deleteHolding: (holdingId: string) => Promise<void>;
 }
 
 const initialDraft: OnboardingDraft = {
@@ -234,6 +248,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   goalContributions: [],
   recurringExpenses: [],
   loans: [],
+  trades: [],
+  holdings: [],
   onboardingDraft: initialDraft,
   lastAutoPostedCount: 0,
 
@@ -270,6 +286,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       goalContributions: snapshot.goalContributions,
       recurringExpenses: updatedRules,
       loans: snapshot.loans,
+      trades: snapshot.trades ?? [],
+      holdings: snapshot.holdings ?? [],
       lastAutoPostedCount: dueExpenses.length,
     });
   },
@@ -485,6 +503,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           goalContributions: demo.goalContributions,
           recurringExpenses: demo.recurringExpenses,
           loans: demo.loans,
+          trades: demo.trades ?? [],
+          holdings: demo.holdings ?? [],
           isBusy: false,
         });
       } else {
@@ -509,6 +529,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           goalContributions: clean.goalContributions,
           recurringExpenses: clean.recurringExpenses,
           loans: clean.loans,
+          trades: clean.trades ?? [],
+          holdings: clean.holdings ?? [],
           isBusy: false,
         });
       }
@@ -536,6 +558,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         goalContributions: empty.goalContributions,
         recurringExpenses: empty.recurringExpenses,
         loans: empty.loans,
+        trades: empty.trades ?? [],
+        holdings: empty.holdings ?? [],
         onboardingDraft: initialDraft,
         isBusy: false,
       });
@@ -1193,5 +1217,64 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     }
 
     return plan.totalAllocatedPaise;
+  },
+
+  upsertTrade: async (trade) => {
+    const repo = await getLocalFinanceRepository();
+    await repo.upsertTrade(trade);
+    set((state) => {
+      const exists = state.trades.some((t) => t.id === trade.id);
+      return {
+        trades: exists
+          ? state.trades.map((t) => (t.id === trade.id ? trade : t))
+          : [trade, ...state.trades],
+      };
+    });
+    return trade;
+  },
+
+  deleteTrade: async (tradeId) => {
+    const repo = await getLocalFinanceRepository();
+    await repo.deleteTrade(tradeId);
+    set((state) => ({
+      trades: state.trades.filter((t) => t.id !== tradeId),
+    }));
+  },
+
+  withdrawTradingProfitToBudget: async ({ amountPaise, note, date }) => {
+    const cleanAmount = Math.max(0, Math.round(amountPaise));
+    if (cleanAmount <= 0) {
+      throw new Error('Withdrawal amount must be positive');
+    }
+    return get().addIncomeEntry({
+      amountPaise: cleanAmount,
+      source: 'trading',
+      date: date ?? toISODateString(new Date()),
+      isStable: false,
+      applyTaxSetAside: false,
+      note: note?.trim() || 'Trading profit withdrawal',
+    });
+  },
+
+  upsertHolding: async (holding) => {
+    const repo = await getLocalFinanceRepository();
+    await repo.upsertHolding(holding);
+    set((state) => {
+      const exists = state.holdings.some((h) => h.id === holding.id);
+      return {
+        holdings: exists
+          ? state.holdings.map((h) => (h.id === holding.id ? holding : h))
+          : [holding, ...state.holdings],
+      };
+    });
+    return holding;
+  },
+
+  deleteHolding: async (holdingId) => {
+    const repo = await getLocalFinanceRepository();
+    await repo.deleteHolding(holdingId);
+    set((state) => ({
+      holdings: state.holdings.filter((h) => h.id !== holdingId),
+    }));
   },
 }));

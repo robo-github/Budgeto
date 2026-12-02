@@ -8,10 +8,12 @@ import {
   Expense,
   Goal,
   GoalContribution,
+  Holding,
   IncomeEntry,
   IncomeStream,
   Loan,
   RecurringExpense,
+  TradeEntry,
   UserSettings,
 } from '@/types';
 
@@ -198,6 +200,42 @@ export class AsyncStorageFinanceRepository implements IFinanceRepository {
     await this.persist({
       ...snap,
       loans: snap.loans.filter((l) => l.id !== loanId),
+    });
+  }
+
+  async upsertTrade(trade: TradeEntry): Promise<void> {
+    const snap = await this.ensureCache();
+    const list = snap.trades ?? [];
+    const exists = list.some((t) => t.id === trade.id);
+    const trades = exists
+      ? list.map((t) => (t.id === trade.id ? trade : t))
+      : [trade, ...list];
+    await this.persist({ ...snap, trades });
+  }
+
+  async deleteTrade(tradeId: string): Promise<void> {
+    const snap = await this.ensureCache();
+    await this.persist({
+      ...snap,
+      trades: (snap.trades ?? []).filter((t) => t.id !== tradeId),
+    });
+  }
+
+  async upsertHolding(holding: Holding): Promise<void> {
+    const snap = await this.ensureCache();
+    const list = snap.holdings ?? [];
+    const exists = list.some((h) => h.id === holding.id);
+    const holdings = exists
+      ? list.map((h) => (h.id === holding.id ? holding : h))
+      : [holding, ...list];
+    await this.persist({ ...snap, holdings });
+  }
+
+  async deleteHolding(holdingId: string): Promise<void> {
+    const snap = await this.ensureCache();
+    await this.persist({
+      ...snap,
+      holdings: (snap.holdings ?? []).filter((h) => h.id !== holdingId),
     });
   }
 
