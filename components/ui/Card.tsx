@@ -10,10 +10,14 @@ import {
 
 import { useAppTheme } from '@/theme';
 
+import { GlassSurface } from './GlassSurface';
+
 interface CardProps {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   gradient?: boolean;
+  glass?: boolean;
+  glassTone?: 'surface' | 'hero';
   tinted?: boolean;
   padded?: boolean;
   onPress?: () => void;
@@ -24,6 +28,8 @@ export function Card({
   children,
   style,
   gradient = false,
+  glass = false,
+  glassTone = 'surface',
   tinted = false,
   padded = true,
   onPress,
@@ -39,6 +45,34 @@ export function Card({
     borderColor: colors.border,
     ...(!isDark && !tinted ? shadows.card : {}),
   };
+
+  if (glass) {
+    const glassView = (
+      <GlassSurface
+        tone={glassTone}
+        borderRadius={radii.card}
+        style={style}
+        contentStyle={{ padding: padded ? spacing.xl : 0 }}
+      >
+        {children}
+      </GlassSurface>
+    );
+
+    if (onPress) {
+      return (
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          style={({ pressed }) => [pressed && styles.pressed]}
+        >
+          {glassView}
+        </Pressable>
+      );
+    }
+
+    return glassView;
+  }
 
   if (gradient) {
     const gradientView = (

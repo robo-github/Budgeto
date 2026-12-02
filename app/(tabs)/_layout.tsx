@@ -1,4 +1,6 @@
+import { BlurView } from 'expo-blur';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Tabs } from 'expo-router';
 import {
   BarChart3,
@@ -8,7 +10,7 @@ import {
   Target,
 } from 'lucide-react-native';
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/theme';
@@ -26,6 +28,10 @@ function FloatingPillTabBar({
   const { colors, shadows, isDark } = useAppTheme();
   const insets = useSafeAreaInsets();
 
+  const pillGradient: [string, string] = isDark
+    ? ['rgba(20, 24, 52, 0.78)', 'rgba(10, 12, 28, 0.72)']
+    : ['rgba(255, 255, 255, 0.84)', 'rgba(240, 243, 255, 0.72)'];
+
   return (
     <View
       pointerEvents="box-none"
@@ -37,14 +43,30 @@ function FloatingPillTabBar({
       <View
         style={[
           styles.pillContainer,
-          !isDark && shadows.card,
+          shadows.floating,
           {
-            backgroundColor: colors.tabBarBackground,
-            borderColor: colors.border,
+            borderColor: isDark
+              ? 'rgba(151, 178, 255, 0.25)'
+              : 'rgba(255, 255, 255, 0.9)',
             borderWidth: 1,
           },
         ]}
       >
+        <BlurView
+          intensity={isDark ? 45 : 55}
+          tint={isDark ? 'dark' : 'light'}
+          experimentalBlurMethod={
+            Platform.OS === 'android' ? 'dimezisBlurView' : undefined
+          }
+          style={StyleSheet.absoluteFill}
+        />
+        <LinearGradient
+          colors={pillGradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+        />
         {state.routes.map((route, index) => {
           const descriptor = descriptors[route.key];
           if (!descriptor) return null;
@@ -162,6 +184,7 @@ const styles = StyleSheet.create({
     padding: 6,
     borderRadius: 999,
     gap: 6,
+    overflow: 'hidden',
   },
   tabButton: {
     width: 48,

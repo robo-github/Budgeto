@@ -1,6 +1,9 @@
 import { TextStyle } from 'react-native';
 
 export const fontFamilies = {
+  displayMedium: 'Outfit_500Medium',
+  displaySemibold: 'Outfit_600SemiBold',
+  displayBold: 'Outfit_700Bold',
   regular: 'PlusJakartaSans_400Regular',
   medium: 'PlusJakartaSans_500Medium',
   semibold: 'PlusJakartaSans_600SemiBold',
@@ -17,22 +20,22 @@ export const tabularNumsStyle: TextStyle = {
 
 export const typography = {
   display: {
-    fontFamily: fontFamilies.bold,
-    fontSize: 36,
-    lineHeight: 44,
-    letterSpacing: -0.8,
+    fontFamily: fontFamilies.displayBold,
+    fontSize: 38,
+    lineHeight: 46,
+    letterSpacing: -1.1,
   } satisfies TextStyle,
   title: {
-    fontFamily: fontFamilies.semibold,
-    fontSize: 24,
+    fontFamily: fontFamilies.displaySemibold,
+    fontSize: 25,
     lineHeight: 32,
-    letterSpacing: -0.4,
+    letterSpacing: -0.6,
   } satisfies TextStyle,
   heading: {
-    fontFamily: fontFamilies.semibold,
-    fontSize: 18,
+    fontFamily: fontFamilies.displaySemibold,
+    fontSize: 19,
     lineHeight: 26,
-    letterSpacing: -0.2,
+    letterSpacing: -0.35,
   } satisfies TextStyle,
   body: {
     fontFamily: fontFamilies.regular,
