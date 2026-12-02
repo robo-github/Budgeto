@@ -1,0 +1,93 @@
+import { LinearGradient } from 'expo-linear-gradient';
+import React from 'react';
+import {
+  Pressable,
+  StyleProp,
+  StyleSheet,
+  View,
+  ViewStyle,
+} from 'react-native';
+
+import { useAppTheme } from '@/theme';
+
+interface CardProps {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  gradient?: boolean;
+  padded?: boolean;
+  onPress?: () => void;
+  accessibilityLabel?: string;
+}
+
+export function Card({
+  children,
+  style,
+  gradient = false,
+  padded = true,
+  onPress,
+  accessibilityLabel,
+}: CardProps) {
+  const { colors, radii, spacing, shadows, isDark } = useAppTheme();
+
+  const cardStyle: ViewStyle = {
+    borderRadius: radii.card,
+    padding: padded ? spacing.xl : 0,
+    backgroundColor: colors.card,
+    borderWidth: isDark && !gradient ? 1 : 0,
+    borderColor: colors.border,
+    ...(!isDark ? shadows.card : {}),
+  };
+
+  if (gradient) {
+    const gradientView = (
+      <LinearGradient
+        colors={[colors.primaryGradientStart, colors.primaryGradientEnd]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[cardStyle, shadows.floating, styles.overflowHidden, style]}
+      >
+        {children}
+      </LinearGradient>
+    );
+
+    if (onPress) {
+      return (
+        <Pressable
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={accessibilityLabel}
+          style={({ pressed }) => [pressed && styles.pressed]}
+        >
+          {gradientView}
+        </Pressable>
+      );
+    }
+
+    return gradientView;
+  }
+
+  if (onPress) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        style={({ pressed }) => [cardStyle, pressed && styles.pressed, style]}
+      >
+        {children}
+      </Pressable>
+    );
+  }
+
+  return <View style={[cardStyle, style]}>{children}</View>;
+}
+
+const styles = StyleSheet.create({
+  overflowHidden: {
+    overflow: 'hidden',
+  },
+  pressed: {
+    opacity: 0.92,
+  },
+});
+
