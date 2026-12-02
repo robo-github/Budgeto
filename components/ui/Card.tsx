@@ -14,6 +14,7 @@ interface CardProps {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   gradient?: boolean;
+  tinted?: boolean;
   padded?: boolean;
   onPress?: () => void;
   accessibilityLabel?: string;
@@ -23,6 +24,7 @@ export function Card({
   children,
   style,
   gradient = false,
+  tinted = false,
   padded = true,
   onPress,
   accessibilityLabel,
@@ -32,16 +34,21 @@ export function Card({
   const cardStyle: ViewStyle = {
     borderRadius: radii.card,
     padding: padded ? spacing.xl : 0,
-    backgroundColor: colors.card,
+    backgroundColor: tinted ? colors.surfaceElevated : colors.card,
     borderWidth: isDark && !gradient ? 1 : 0,
     borderColor: colors.border,
-    ...(!isDark ? shadows.card : {}),
+    ...(!isDark && !tinted ? shadows.card : {}),
   };
 
   if (gradient) {
     const gradientView = (
       <LinearGradient
-        colors={[colors.primaryGradientStart, colors.primaryGradientEnd]}
+        colors={[
+          colors.heroDeepStart,
+          colors.heroCobaltMid,
+          colors.primaryGradientEnd,
+        ]}
+        locations={[0, 0.55, 1]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[cardStyle, shadows.floating, styles.overflowHidden, style]}
@@ -90,4 +97,3 @@ const styles = StyleSheet.create({
     opacity: 0.92,
   },
 });
-

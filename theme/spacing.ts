@@ -12,11 +12,11 @@ export const spacing = {
 } as const;
 
 export const radii = {
-  sm: 10,
-  chip: 12,
-  button: 16,
-  card: 22,
-  cardLg: 24,
+  sm: 12,
+  chip: 16,
+  button: 999,
+  card: 24,
+  cardLg: 28,
   pill: 999,
 } as const;
 
@@ -24,18 +24,17 @@ export const MIN_TOUCH_TARGET = 44;
 
 export const shadows: Record<'card' | 'floating', ViewStyle> = {
   card: {
-    shadowColor: '#0B0D17',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.06,
-    shadowRadius: 16,
+    shadowColor: '#060611',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.05,
+    shadowRadius: 18,
     elevation: 3,
   },
   floating: {
-    shadowColor: '#5B4BFF',
+    shadowColor: '#383BFF',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.24,
-    shadowRadius: 20,
-    elevation: 8,
+    shadowOpacity: 0.28,
+    shadowRadius: 22,
+    elevation: 10,
   },
 };
-

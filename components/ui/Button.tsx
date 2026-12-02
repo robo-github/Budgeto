@@ -1,5 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
+import { ArrowRight } from 'lucide-react-native';
 import React from 'react';
 import {
   ActivityIndicator,
@@ -18,7 +19,13 @@ import Animated, {
 
 import { useAppTheme } from '@/theme';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+export type ButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'ghost'
+  | 'danger'
+  | 'white'
+  | 'obsidian';
 
 interface ButtonProps {
   label: string;
@@ -28,6 +35,8 @@ interface ButtonProps {
   disabled?: boolean;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
+  /** Renders detached circular arrow badge next to pill button (editorial onboarding CTA) */
+  withArrowCircle?: boolean;
   fullWidth?: boolean;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
@@ -45,6 +54,7 @@ export function Button({
   disabled = false,
   leftIcon,
   rightIcon,
+  withArrowCircle = false,
   fullWidth = false,
   style,
   accessibilityLabel,
@@ -82,8 +92,10 @@ export function Button({
   };
 
   const textColor =
-    variant === 'primary' || variant === 'danger'
+    variant === 'primary' || variant === 'danger' || variant === 'obsidian'
       ? colors.white
+      : variant === 'white'
+      ? colors.obsidian
       : variant === 'secondary'
       ? colors.primary
       : colors.text;
@@ -112,7 +124,7 @@ export function Button({
   );
 
   const baseContainerStyle: ViewStyle = {
-    minHeight: Math.max(48, minTouchTarget),
+    minHeight: Math.max(50, minTouchTarget),
     borderRadius: radii.button,
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.md,
@@ -120,7 +132,43 @@ export function Button({
     justifyContent: 'center',
     opacity: isDisabled ? 0.55 : 1,
     alignSelf: fullWidth ? 'stretch' : 'auto',
+    flex: withArrowCircle ? 1 : undefined,
   };
+
+  const mainPill =
+    variant === 'primary' ? (
+      <LinearGradient
+        colors={[colors.primary, colors.primaryGradientEnd]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={baseContainerStyle}
+      >
+        {content}
+      </LinearGradient>
+    ) : (
+      <View
+        style={[
+          baseContainerStyle,
+          variant === 'secondary' && {
+            backgroundColor: colors.primarySoft,
+          },
+          variant === 'ghost' && {
+            backgroundColor: 'transparent',
+          },
+          variant === 'danger' && {
+            backgroundColor: colors.danger,
+          },
+          variant === 'white' && {
+            backgroundColor: colors.white,
+          },
+          variant === 'obsidian' && {
+            backgroundColor: colors.obsidian,
+          },
+        ]}
+      >
+        {content}
+      </View>
+    );
 
   return (
     <AnimatedPressable
@@ -132,35 +180,30 @@ export function Button({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: isDisabled, busy: loading }}
-      style={[animatedStyle, fullWidth && styles.fullWidth, style]}
+      style={[
+        animatedStyle,
+        fullWidth && styles.fullWidth,
+        withArrowCircle && styles.splitRow,
+        style,
+      ]}
     >
-      {variant === 'primary' ? (
-        <LinearGradient
-          colors={[colors.primaryGradientStart, colors.primaryGradientEnd]}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={baseContainerStyle}
-        >
-          {content}
-        </LinearGradient>
-      ) : (
+      {mainPill}
+      {withArrowCircle ? (
         <View
           style={[
-            baseContainerStyle,
-            variant === 'secondary' && {
-              backgroundColor: colors.primarySoft,
-            },
-            variant === 'ghost' && {
-              backgroundColor: 'transparent',
-            },
-            variant === 'danger' && {
-              backgroundColor: colors.danger,
+            styles.arrowCircle,
+            {
+              backgroundColor:
+                variant === 'white' ? colors.white : colors.obsidian,
             },
           ]}
         >
-          {content}
+          <ArrowRight
+            size={20}
+            color={variant === 'white' ? colors.obsidian : colors.white}
+          />
         </View>
-      )}
+      ) : null}
     </AnimatedPressable>
   );
 }
@@ -168,6 +211,11 @@ export function Button({
 const styles = StyleSheet.create({
   fullWidth: {
     width: '100%',
+  },
+  splitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
   },
   contentRow: {
     flexDirection: 'row',
@@ -183,5 +231,11 @@ const styles = StyleSheet.create({
   disabledText: {
     opacity: 0.9,
   },
+  arrowCircle: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
-
