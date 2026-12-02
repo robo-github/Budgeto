@@ -17,10 +17,22 @@ export type IncomeSource =
   | 'freelance'
   | 'gig'
   | 'trading'
+  | 'rental'
   | 'gift'
   | 'other';
 
-export type IncomeStreamType = 'salary' | 'gig' | 'trading' | 'other';
+export type IncomeStreamType =
+  | 'salary'
+  | 'freelance'
+  | 'gig'
+  | 'trading'
+  | 'rental'
+  | 'other';
+
+export interface EnabledModules {
+  gigWork: boolean;
+  trading: boolean;
+}
 
 export type BucketType = 'emis' | 'needs' | 'wants' | 'savings' | 'trading';
 
@@ -93,6 +105,7 @@ export interface UserSettings {
   biometricLockEnabled: boolean;
   notifications: NotificationSettings;
   demoDataEnabled: boolean;
+  enabledModules: EnabledModules;
   taxSetAsidePercent: number;
   monthlyTradingCapPaise: number;
   updatedAt: string;

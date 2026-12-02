@@ -22,6 +22,7 @@ import {
   Bucket,
   BucketTransfer,
   Category,
+  EnabledModules,
   Expense,
   FixedExpenseItem,
   Goal,
@@ -42,6 +43,9 @@ export interface OnboardingDraft {
   userName: string;
   monthlyIncomePaise: number;
   incomeType: IncomeType;
+  streams: IncomeStream[];
+  enabledModules: EnabledModules;
+  onboardingLoans: Loan[];
   fixedExpenses: FixedExpenseItem[];
   splitRatio: SplitRatio;
   recordInitialIncome: boolean;
@@ -116,6 +120,12 @@ interface FinanceStoreState {
     creditDayOfMonth?: number;
     platform?: string;
   }) => Promise<IncomeStream>;
+  toggleIncomeStream: (streamId: string) => Promise<void>;
+  deleteIncomeStream: (streamId: string) => Promise<void>;
+  toggleModule: (
+    moduleKey: keyof EnabledModules,
+    enabled: boolean
+  ) => Promise<void>;
   confirmSalaryStream: (streamId: string) => Promise<IncomeEntry | null>;
   moveMoneyBetweenBuckets: (input: {
     fromBucketId: string;
@@ -166,11 +176,16 @@ const initialDraft: OnboardingDraft = {
   userName: 'Anand',
   monthlyIncomePaise: 1_500_000,
   incomeType: 'fixed',
+  streams: [],
+  enabledModules: {
+    gigWork: false,
+    trading: false,
+  },
+  onboardingLoans: [],
   fixedExpenses: [
     { id: 'fixed-rent', name: 'Rent', amountPaise: 0, icon: 'home' },
     { id: 'fixed-food', name: 'Food & Groceries', amountPaise: 0, icon: 'utensils' },
     { id: 'fixed-transport', name: 'Transport', amountPaise: 0, icon: 'car' },
-    { id: 'fixed-emi', name: 'EMI', amountPaise: 0, icon: 'landmark' },
     { id: 'fixed-bills', name: 'Bills & Utilities', amountPaise: 0, icon: 'zap' },
   ],
   splitRatio: { ...DEFAULT_SPLIT_RATIO },
@@ -252,12 +267,15 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   },
 
   resetOnboardingDraftFromSettings: () => {
-    const { settings } = get();
+    const { settings, incomeStreams, loans } = get();
     set({
       onboardingDraft: {
         userName: settings.userName,
         monthlyIncomePaise: settings.defaultMonthlyIncomePaise || 1_500_000,
         incomeType: settings.incomeType,
+        streams: incomeStreams,
+        enabledModules: { ...settings.enabledModules },
+        onboardingLoans: loans,
         fixedExpenses:
           settings.fixedMonthlyExpenses.length > 0
             ? settings.fixedMonthlyExpenses
@@ -269,7 +287,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
   },
 
   completeOnboarding: async () => {
-    const { onboardingDraft, settings, buckets, incomes, incomeStreams } = get();
+    const { onboardingDraft, settings, buckets, incomes, incomeStreams, loans } =
+      get();
     if (!isValidSplitRatio(onboardingDraft.splitRatio)) {
       throw new Error('Split ratio must total 100%');
     }
@@ -280,6 +299,13 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       const nonZeroFixed = onboardingDraft.fixedExpenses.filter(
         (item) => item.amountPaise > 0
       );
+      const hasGig =
+        onboardingDraft.enabledModules.gigWork ||
+        onboardingDraft.streams.some((s) => s.type === 'gig');
+      const hasTrading =
+        onboardingDraft.enabledModules.trading ||
+        onboardingDraft.streams.some((s) => s.type === 'trading');
+
       const nextSettings: UserSettings = {
         ...settings,
         userName: onboardingDraft.userName.trim() || 'Anand',
@@ -287,6 +313,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         incomeType: onboardingDraft.incomeType,
         fixedMonthlyExpenses: nonZeroFixed,
         splitRatio: { ...onboardingDraft.splitRatio },
+        enabledModules: {
+          gigWork: hasGig,
+          trading: hasTrading,
+        },
         onboardingCompleted: true,
         updatedAt: new Date().toISOString(),
       };
@@ -299,11 +329,28 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       const today = toISODateString(new Date());
       const monthKey = toMonthKey(today);
 
-      let nextStreams = incomeStreams;
+      // Save configured income streams
+      let nextStreams = [...incomeStreams];
+      const existingStreamIds = new Set(nextStreams.map((s) => s.id));
+      for (const s of onboardingDraft.streams) {
+        const prepared: IncomeStream =
+          s.type === 'salary' && onboardingDraft.recordInitialIncome
+            ? { ...s, lastConfirmedMonth: monthKey }
+            : s;
+        await repo.upsertIncomeStream(prepared);
+        if (existingStreamIds.has(prepared.id)) {
+          nextStreams = nextStreams.map((cur) =>
+            cur.id === prepared.id ? prepared : cur
+          );
+        } else {
+          nextStreams.push(prepared);
+        }
+      }
+
       if (
+        nextStreams.length === 0 &&
         onboardingDraft.incomeType === 'fixed' &&
-        onboardingDraft.monthlyIncomePaise > 0 &&
-        !incomeStreams.some((s) => s.type === 'salary')
+        onboardingDraft.monthlyIncomePaise > 0
       ) {
         const defaultStream: IncomeStream = {
           id: `stream-salary-${Date.now()}`,
@@ -317,7 +364,19 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
             : undefined,
         };
         await repo.upsertIncomeStream(defaultStream);
-        nextStreams = [defaultStream, ...incomeStreams];
+        nextStreams = [defaultStream];
+      }
+
+      // Save any loans added during onboarding
+      let nextLoans = [...loans];
+      const existingLoanIds = new Set(nextLoans.map((l) => l.id));
+      for (const loan of onboardingDraft.onboardingLoans) {
+        await repo.upsertLoan(loan);
+        if (existingLoanIds.has(loan.id)) {
+          nextLoans = nextLoans.map((l) => (l.id === loan.id ? loan : l));
+        } else {
+          nextLoans.push(loan);
+        }
       }
 
       let nextIncomes = incomes;
@@ -327,6 +386,10 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       ) {
         const fixedTotalPaise = nonZeroFixed.reduce(
           (sum, f) => sum + f.amountPaise,
+          0
+        );
+        const emiTotalPaise = nextLoans.reduce(
+          (sum, l) => sum + l.emiPaise,
           0
         );
         const entry: IncomeEntry = {
@@ -339,6 +402,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           splitSnapshot: calculateSmartSplit({
             amountPaise: onboardingDraft.monthlyIncomePaise,
             ratio: onboardingDraft.splitRatio,
+            emisDueRemainingPaise: emiTotalPaise,
             needsTargetRemainingPaise: fixedTotalPaise,
           }),
           createdAt: new Date().toISOString(),
@@ -351,6 +415,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         settings: nextSettings,
         buckets: nextBuckets,
         incomeStreams: nextStreams,
+        loans: nextLoans,
         incomes: nextIncomes,
         isBusy: false,
       });
@@ -621,10 +686,69 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
     const repo = await getLocalFinanceRepository();
     await repo.upsertIncomeStream(stream);
-    set((state) => ({
-      incomeStreams: [...state.incomeStreams, stream],
-    }));
+
+    const { settings } = get();
+    const shouldEnableGig =
+      input.type === 'gig' && !settings.enabledModules.gigWork;
+    const shouldEnableTrading =
+      input.type === 'trading' && !settings.enabledModules.trading;
+
+    if (shouldEnableGig || shouldEnableTrading) {
+      const nextSettings: UserSettings = {
+        ...settings,
+        enabledModules: {
+          gigWork: settings.enabledModules.gigWork || shouldEnableGig,
+          trading: settings.enabledModules.trading || shouldEnableTrading,
+        },
+        updatedAt: new Date().toISOString(),
+      };
+      await repo.saveSettings(nextSettings);
+      set((state) => ({
+        settings: nextSettings,
+        incomeStreams: [...state.incomeStreams, stream],
+      }));
+    } else {
+      set((state) => ({
+        incomeStreams: [...state.incomeStreams, stream],
+      }));
+    }
     return stream;
+  },
+
+  toggleIncomeStream: async (streamId) => {
+    const existing = get().incomeStreams.find((s) => s.id === streamId);
+    if (!existing) return;
+    const updated: IncomeStream = { ...existing, active: !existing.active };
+    const repo = await getLocalFinanceRepository();
+    await repo.upsertIncomeStream(updated);
+    set((state) => ({
+      incomeStreams: state.incomeStreams.map((s) =>
+        s.id === streamId ? updated : s
+      ),
+    }));
+  },
+
+  deleteIncomeStream: async (streamId) => {
+    const repo = await getLocalFinanceRepository();
+    await repo.deleteIncomeStream(streamId);
+    set((state) => ({
+      incomeStreams: state.incomeStreams.filter((s) => s.id !== streamId),
+    }));
+  },
+
+  toggleModule: async (moduleKey, enabled) => {
+    const { settings } = get();
+    const nextSettings: UserSettings = {
+      ...settings,
+      enabledModules: {
+        ...settings.enabledModules,
+        [moduleKey]: enabled,
+      },
+      updatedAt: new Date().toISOString(),
+    };
+    const repo = await getLocalFinanceRepository();
+    await repo.saveSettings(nextSettings);
+    set({ settings: nextSettings });
   },
 
   confirmSalaryStream: async (streamId) => {

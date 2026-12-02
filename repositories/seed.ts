@@ -40,6 +40,10 @@ export function createDefaultSettings(): UserSettings {
       weeklySummary: false,
     },
     demoDataEnabled: false,
+    enabledModules: {
+      gigWork: false,
+      trading: false,
+    },
     taxSetAsidePercent: 10,
     monthlyTradingCapPaise: 300_000,
     updatedAt: new Date().toISOString(),
@@ -90,6 +94,10 @@ export function normalizeSnapshot(raw: Partial<AppDataSnapshot>): AppDataSnapsho
         ...empty.settings.notifications,
         ...(raw.settings?.notifications ?? {}),
       },
+      enabledModules: {
+        ...empty.settings.enabledModules,
+        ...(raw.settings?.enabledModules ?? {}),
+      },
     },
     buckets,
     categories,
@@ -133,6 +141,10 @@ export function createDemoSnapshot(
     themeMode: existingThemeMode ?? 'system',
     onboardingCompleted: true,
     demoDataEnabled: true,
+    enabledModules: {
+      gigWork: true,
+      trading: false,
+    },
     fixedMonthlyExpenses: [
       { id: 'fixed-rent', name: 'Rent', amountPaise: 450_000, icon: 'home' },
       { id: 'fixed-food', name: 'Groceries', amountPaise: 200_000, icon: 'utensils' },
@@ -166,7 +178,7 @@ export function createDemoSnapshot(
   const loans: Loan[] = [
     {
       id: 'demo-loan-bike',
-      name: 'Scooter Loan',
+      name: 'Bike Loan',
       lender: 'HDFC Bank',
       type: 'vehicle',
       principalPaise: 6_000_000,
@@ -177,6 +189,20 @@ export function createDemoSnapshot(
       startDate: daysAgoISO(180),
       emisPaid: 6,
       outstandingPaise: 4_550_000,
+    },
+    {
+      id: 'demo-loan-phone',
+      name: 'Phone No-Cost EMI',
+      lender: 'Bajaj Finserv',
+      type: 'credit_card',
+      principalPaise: 1_800_000,
+      annualInterestRate: 0,
+      tenureMonths: 12,
+      emiPaise: 150_000, // ₹1,500/mo
+      dueDay: Math.min(28, Math.max(8, new Date().getDate() + 6)),
+      startDate: daysAgoISO(90),
+      emisPaid: 3,
+      outstandingPaise: 1_350_000,
     },
   ];
 
@@ -192,7 +218,7 @@ export function createDemoSnapshot(
       splitSnapshot: calculateSmartSplit({
         amountPaise: salaryPaise,
         ratio,
-        emisDueRemainingPaise: 250_000,
+        emisDueRemainingPaise: 400_000,
         needsTargetRemainingPaise: 750_000,
         emergencyFundRemainingPaise: 150_000,
       }),

@@ -1,3 +1,4 @@
+export * from './adaptive';
 export * from './buckets';
 export * from './expenses';
 export * from './gig';
