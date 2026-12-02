@@ -1,18 +1,40 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { ShieldCheck, Sparkles, Target } from 'lucide-react-native';
-import React, { useMemo } from 'react';
+import { Plus, ShieldCheck, Sparkles, Target } from 'lucide-react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   AmountText,
+  ApiStatusBanner,
+  Button,
   Card,
   EmptyState,
   GlassSurface,
   GoalCard,
   LuxuryCanvas,
+  Snackbar,
 } from '@/components';
+import { GoalFormSheet } from '@/features/goals';
+import {
+  DEFAULT_INDIA_INFLATION_PERCENT,
+  getIndiaCpiInflation,
+  IndiaInflationResult,
+} from '@/lib/api';
+import {
+  allocateSavingsAcrossGoals,
+  calculateInflationAdjustedGoal,
+  computeEmergencyFundTargetPaise,
+  computeMonthBucketSummaries,
+  getGoalTrackStatus,
+} from '@/lib/calculations';
+import {
+  formatCurrency,
+  formatDisplayDate,
+  toISODateString,
+  toMonthKey,
+} from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 
@@ -20,14 +42,101 @@ export default function GoalsScreen() {
   const router = useRouter();
   const { colors, typography, spacing } = useAppTheme();
 
+  const settings = useFinanceStore((s) => s.settings);
+  const buckets = useFinanceStore((s) => s.buckets);
+  const incomes = useFinanceStore((s) => s.incomes);
+  const expenses = useFinanceStore((s) => s.expenses);
+  const bucketTransfers = useFinanceStore((s) => s.bucketTransfers);
+  const loans = useFinanceStore((s) => s.loans);
   const goals = useFinanceStore((s) => s.goals);
+  const goalContributions = useFinanceStore((s) => s.goalContributions);
+  const syncEmergencyFundGoal = useFinanceStore((s) => s.syncEmergencyFundGoal);
+  const applyPrioritySavingsToGoals = useFinanceStore(
+    (s) => s.applyPrioritySavingsToGoals
+  );
+
+  const [formOpen, setFormOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [inflationLoading, setInflationLoading] = useState(true);
+  const [inflationResult, setInflationResult] =
+    useState<IndiaInflationResult | null>(null);
+
+  const handleRefreshInflation = useCallback(async () => {
+    setInflationLoading(true);
+    try {
+      const result = await getIndiaCpiInflation({ forceRefresh: true });
+      setInflationResult(result);
+    } finally {
+      setInflationLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getIndiaCpiInflation({ forceRefresh: false }).then((result) => {
+      if (!active) return;
+      setInflationResult(result);
+      setInflationLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const now = useMemo(() => new Date(), []);
+  const currentMonthKey = toMonthKey(toISODateString(now));
+
+  const effectiveInflationPercent =
+    inflationResult?.data.averageRatePercent ?? DEFAULT_INDIA_INFLATION_PERCENT;
+
+  const emergencyTargetPaise = useMemo(
+    () => computeEmergencyFundTargetPaise({ settings, loans }),
+    [settings, loans]
+  );
+
+  const emergencyGoal = useMemo(
+    () => goals.find((g) => g.isEmergencyFund),
+    [goals]
+  );
+
+  const monthSavingsRemainingPaise = useMemo(() => {
+    const summaries = computeMonthBucketSummaries({
+      buckets,
+      incomes,
+      expenses,
+      transfers: bucketTransfers,
+      monthKey: currentMonthKey,
+    });
+    const savingsBucket = summaries.find((b) => b.type === 'savings');
+    if (!savingsBucket) return 0;
+    const allocatedThisMonthToGoals = goalContributions
+      .filter((c) => c.type === 'add' && toMonthKey(c.date) === currentMonthKey)
+      .reduce((sum, c) => sum + c.amountPaise, 0);
+    return Math.max(0, savingsBucket.remainingPaise - allocatedThisMonthToGoals);
+  }, [buckets, incomes, expenses, bucketTransfers, currentMonthKey, goalContributions]);
+
+  const priorityPlan = useMemo(
+    () =>
+      allocateSavingsAcrossGoals({
+        savingsPaise: monthSavingsRemainingPaise,
+        goals,
+        emergencyFundRuleEnabled: settings.emergencyFundRuleEnabled,
+        emergencyTargetPaise,
+      }),
+    [
+      monthSavingsRemainingPaise,
+      goals,
+      settings.emergencyFundRuleEnabled,
+      emergencyTargetPaise,
+    ]
+  );
 
   const summary = useMemo(() => {
     if (goals.length === 0) {
       return {
-        savedPaise: 2_000_000,
-        targetPaise: 4_500_000,
-        activeCount: 1,
+        savedPaise: 0,
+        targetPaise: emergencyTargetPaise,
+        activeCount: 0,
         completedCount: 0,
       };
     }
@@ -37,12 +146,15 @@ export default function GoalsScreen() {
       activeCount: goals.filter((g) => !g.isCompleted).length,
       completedCount: goals.filter((g) => g.isCompleted).length,
     };
-  }, [goals]);
+  }, [goals, emergencyTargetPaise]);
 
   const progressPct =
     summary.targetPaise > 0
       ? Math.min(100, Math.round((summary.savedPaise / summary.targetPaise) * 100))
       : 0;
+
+  const efDiffersFromRule =
+    !emergencyGoal || emergencyGoal.targetPaise !== emergencyTargetPaise;
 
   return (
     <LuxuryCanvas>
@@ -182,39 +294,36 @@ export default function GoalsScreen() {
         <View
           style={{
             paddingHorizontal: spacing.xl,
-            paddingTop: spacing.xl,
+            paddingTop: spacing.lg,
             gap: spacing.md,
           }}
         >
-          {goals.length > 0 ? (
-            goals.map((goal) => (
-              <GoalCard
-                key={goal.id}
-                name={goal.name}
-                icon={goal.icon}
-                savedPaise={goal.savedPaise}
-                targetPaise={goal.targetPaise}
-                status={
-                  goal.isCompleted
-                    ? 'completed'
-                    : goal.savedPaise >= goal.targetPaise * 0.5
-                    ? 'on_track'
-                    : 'behind'
-                }
-                onPress={() => router.push(`/goal/${goal.id}`)}
-              />
-            ))
-          ) : (
-            <GoalCard
-              name="Emergency Fund (3-Month Buffer)"
-              icon="shield-check"
-              savedPaise={2_000_000}
-              targetPaise={4_500_000}
-              status="on_track"
-              onPress={() => router.push('/goal/emergency-fund')}
-            />
-          )}
+          <Button
+            label="New Financial Goal"
+            withArrowCircle
+            leftIcon={<Plus size={18} color={colors.white} />}
+            onPress={() => setFormOpen(true)}
+          />
 
+          {/* World Bank India CPI Inflation Banner */}
+          <ApiStatusBanner
+            loading={inflationLoading}
+            status={inflationResult?.status}
+            fetchedAtIso={inflationResult?.fetchedAtIso}
+            headline={`India 10Y Avg CPI Inflation: ${effectiveInflationPercent.toFixed(
+              2
+            )}% p.a.`}
+            subtitle={
+              inflationResult?.isDefaultEstimate
+                ? 'Using 6.00% default estimate while offline — edit any goal rate manually.'
+                : `Source: World Bank (${inflationResult?.data.yearsCount ?? 10}y series up to ${
+                    inflationResult?.data.latestYear ?? ''
+                  }). Applied by default to inflation-enabled goals.`
+            }
+            onRefresh={() => void handleRefreshInflation()}
+          />
+
+          {/* 3-Month Emergency Fund Rule Card */}
           <Card glass>
             <View style={styles.featureRow}>
               <View
@@ -235,50 +344,141 @@ export default function GoalsScreen() {
                     { color: colors.muted, marginTop: 2 },
                   ]}
                 >
-                  Needs + EMIs × 3 months are prioritized automatically before
-                  discretionary investing.
+                  Recommended 3x buffer ({formatCurrency(emergencyTargetPaise)})
+                  covers essential Needs and active EMIs.
                 </Text>
               </View>
             </View>
+
+            {efDiffersFromRule ? (
+              <Button
+                label={
+                  emergencyGoal
+                    ? `Sync Emergency Target to ${formatCurrency(emergencyTargetPaise)}`
+                    : 'Create 3-Month Emergency Fund'
+                }
+                variant="secondary"
+                onPress={async () => {
+                  const synced = await syncEmergencyFundGoal();
+                  setToast(`Emergency Fund set to ${formatCurrency(synced.targetPaise)}`);
+                }}
+                style={{ marginTop: spacing.md }}
+              />
+            ) : null}
           </Card>
 
-          <Card glass>
-            <View style={styles.featureRow}>
-              <View
-                style={[
-                  styles.iconCircle,
-                  { backgroundColor: colors.emisSoft },
-                ]}
-              >
-                <Sparkles size={18} color={colors.emis} />
-              </View>
-              <View style={{ flex: 1, marginLeft: spacing.md }}>
-                <Text style={[typography.bodySemibold, { color: colors.text }]}>
-                  Inflation-Adjusted Goals (M6)
-                </Text>
-                <Text
+          {/* Priority Auto-Funding from Monthly Savings */}
+          {priorityPlan.allocations.length > 0 ? (
+            <Card glass>
+              <View style={styles.featureRow}>
+                <View
                   style={[
-                    typography.caption,
-                    { color: colors.muted, marginTop: 2 },
+                    styles.iconCircle,
+                    { backgroundColor: colors.emisSoft },
                   ]}
                 >
-                  Custom goals, India CPI inflation projection, and auto-split
-                  priority rules arrive next in Milestone 6.
-                </Text>
+                  <Sparkles size={18} color={colors.emis} />
+                </View>
+                <View style={{ flex: 1, marginLeft: spacing.md }}>
+                  <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                    Unallocated Savings Available
+                  </Text>
+                  <Text
+                    style={[
+                      typography.caption,
+                      { color: colors.muted, marginTop: 2 },
+                    ]}
+                  >
+                    {formatCurrency(monthSavingsRemainingPaise)} ready to route in
+                    priority order ({settings.emergencyFundRuleEnabled ? 'Emergency Fund first, ' : ''}
+                    {priorityPlan.allocations.map((a) => a.goalName).join(' -> ')}).
+                  </Text>
+                </View>
               </View>
-            </View>
-          </Card>
 
-          {goals.length === 0 ? (
-            <Card glass>
-              <EmptyState
-                title="Create your first custom goal soon"
-                description="Tap the Emergency Fund card above to inspect buffer progress, or enable Demo Mode in Settings."
+              <Button
+                label={`Auto-fund ${formatCurrency(priorityPlan.totalAllocatedPaise)}`}
+                variant="secondary"
+                onPress={async () => {
+                  const funded = await applyPrioritySavingsToGoals(
+                    monthSavingsRemainingPaise
+                  );
+                  if (funded > 0) {
+                    setToast(`Allocated ${formatCurrency(funded)} across priority goals`);
+                  }
+                }}
+                style={{ marginTop: spacing.md }}
               />
             </Card>
           ) : null}
+
+          {/* User Goals List */}
+          {goals.length > 0 ? (
+            goals.map((goal) => {
+              const rate =
+                goal.customInflationRatePercent ?? effectiveInflationPercent;
+              const projection = calculateInflationAdjustedGoal({
+                targetPaise: goal.targetPaise,
+                savedPaise: goal.savedPaise,
+                deadlineIso: goal.deadline,
+                inflationEnabled: Boolean(goal.inflationEnabled),
+                annualInflationPercent: rate,
+                now,
+              });
+              const subtitle = goal.inflationEnabled
+                ? `Est. ${formatCurrency(projection.futureTargetPaise)} by ${formatDisplayDate(
+                    goal.deadline
+                  )} (${rate.toFixed(1)}% CPI)`
+                : `Due ${formatDisplayDate(goal.deadline)} • ${goal.priority.toUpperCase()} priority`;
+
+              return (
+                <GoalCard
+                  key={goal.id}
+                  name={goal.name}
+                  icon={goal.icon}
+                  savedPaise={goal.savedPaise}
+                  targetPaise={
+                    goal.inflationEnabled
+                      ? projection.futureTargetPaise
+                      : goal.targetPaise
+                  }
+                  status={getGoalTrackStatus(goal, now)}
+                  subtitle={subtitle}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/goal/[id]',
+                      params: { id: goal.id },
+                    })
+                  }
+                />
+              );
+            })
+          ) : (
+            <Card glass>
+              <EmptyState
+                title="No goals created yet"
+                description="Create your Emergency Fund or a custom goal above to track inflation-adjusted savings targets."
+                actionLabel="Create First Goal"
+                onAction={() => setFormOpen(true)}
+              />
+            </Card>
+          )}
         </View>
       </ScrollView>
+
+      <GoalFormSheet
+        visible={formOpen}
+        onClose={() => setFormOpen(false)}
+        defaultInflationRatePercent={effectiveInflationPercent}
+        onSaved={(name) => setToast(`Created goal: ${name}`)}
+      />
+
+      <Snackbar
+        visible={toast !== null}
+        message={toast ?? ''}
+        onDismiss={() => setToast(null)}
+        tone="success"
+      />
     </LuxuryCanvas>
   );
 }

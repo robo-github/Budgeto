@@ -15,6 +15,7 @@ interface GoalCardProps {
   savedPaise: number;
   targetPaise: number;
   status?: GoalTrackStatus;
+  subtitle?: string;
   onPress?: () => void;
   width?: number;
 }
@@ -35,6 +36,7 @@ export function GoalCard({
   savedPaise,
   targetPaise,
   status = 'on_track',
+  subtitle,
   onPress,
   width,
 }: GoalCardProps) {
@@ -111,6 +113,18 @@ export function GoalCard({
           />
         </Text>
       </View>
+
+      {subtitle ? (
+        <Text
+          style={[
+            typography.caption,
+            { color: colors.muted, marginTop: 4, fontSize: 11 },
+          ]}
+          numberOfLines={1}
+        >
+          {subtitle}
+        </Text>
+      ) : null}
     </Card>
   );
 }

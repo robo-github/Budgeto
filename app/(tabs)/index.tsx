@@ -46,6 +46,7 @@ import {
   computeMonthBucketSummaries,
   filterVisibleBucketSummaries,
   getEmiFundingStatus,
+  getGoalTrackStatus,
   getLoanDueStatus,
   getVisibleQuickActions,
 } from '@/lib/calculations';
@@ -797,15 +798,14 @@ export default function HomeScreen() {
                   icon={goal.icon}
                   savedPaise={goal.savedPaise}
                   targetPaise={goal.targetPaise}
-                  status={
-                    goal.isCompleted
-                      ? 'completed'
-                      : goal.savedPaise >= goal.targetPaise * 0.5
-                      ? 'on_track'
-                      : 'behind'
-                  }
+                  status={getGoalTrackStatus(goal, now)}
                   width={196}
-                  onPress={() => router.push(`/goal/${goal.id}`)}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/goal/[id]',
+                      params: { id: goal.id },
+                    })
+                  }
                 />
               ))}
             </ScrollView>
@@ -813,7 +813,9 @@ export default function HomeScreen() {
             <Card glass style={{ marginTop: spacing.md }}>
               <EmptyState
                 title="No goals yet"
-                description="Goal creation & priority auto-funding arrive in Milestone 6, or enable Demo Mode in Settings."
+                description="Create your Emergency Fund or first savings goal in the Goals tab."
+                actionLabel="Open Goals"
+                onAction={() => router.push('/(tabs)/goals')}
               />
             </Card>
           )}
