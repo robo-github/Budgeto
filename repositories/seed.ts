@@ -138,7 +138,7 @@ export function createDemoSnapshot(
 
   const settings: UserSettings = {
     ...createDefaultSettings(),
-    themeMode: existingThemeMode ?? 'system',
+    themeMode: existingThemeMode ?? 'dark',
     onboardingCompleted: true,
     demoDataEnabled: true,
     enabledModules: {
@@ -310,16 +310,18 @@ export function createDemoSnapshot(
       deadline: monthsFromNowISO(8),
       priority: 'high',
       isEmergencyFund: true,
+      inflationEnabled: false,
       createdAt: new Date().toISOString(),
     },
     {
       id: 'demo-goal-laptop',
       name: 'Work Laptop',
-      icon: 'target',
+      icon: 'laptop',
       targetPaise: 4_500_000,
       savedPaise: 1_200_000,
       deadline: monthsFromNowISO(12),
       priority: 'medium',
+      inflationEnabled: true,
       createdAt: new Date().toISOString(),
     },
   ];

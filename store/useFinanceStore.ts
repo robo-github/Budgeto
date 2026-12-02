@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 
 import {
+  allocateSavingsAcrossGoals,
   calculateGigEntryNetPaise,
   calculateSmartSplit,
+  computeEmergencyFundTargetPaise,
   findDueRecurringExpenses,
   isValidSplitRatio,
 } from '@/lib/calculations';
@@ -170,6 +172,18 @@ interface FinanceStoreState {
     isPartial?: boolean;
   }) => Promise<LoanPaymentUndoPayload | null>;
   undoLoanPayment: (undo: LoanPaymentUndoPayload) => Promise<void>;
+
+  upsertGoal: (goal: Goal) => Promise<Goal>;
+  deleteGoal: (goalId: string) => Promise<void>;
+  contributeToGoal: (input: {
+    goalId: string;
+    amountPaise: number;
+    type: 'add' | 'withdraw';
+    date?: string;
+    note?: string;
+  }) => Promise<{ goal: Goal; justCompleted: boolean } | null>;
+  syncEmergencyFundGoal: () => Promise<Goal>;
+  applyPrioritySavingsToGoals: (savingsPaise: number) => Promise<number>;
 }
 
 const initialDraft: OnboardingDraft = {
@@ -1033,5 +1047,151 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       ),
       expenses: state.expenses.filter((e) => e.id !== expenseId),
     }));
+  },
+
+  upsertGoal: async (goal) => {
+    const isCompleted = goal.targetPaise > 0 && goal.savedPaise >= goal.targetPaise;
+    const normalized: Goal = {
+      ...goal,
+      isCompleted: goal.isCompleted ?? isCompleted,
+      completedAt:
+        isCompleted && !goal.completedAt
+          ? new Date().toISOString()
+          : goal.completedAt,
+    };
+    const repo = await getLocalFinanceRepository();
+    await repo.upsertGoal(normalized);
+    set((state) => {
+      const exists = state.goals.some((g) => g.id === normalized.id);
+      return {
+        goals: exists
+          ? state.goals.map((g) => (g.id === normalized.id ? normalized : g))
+          : [normalized, ...state.goals],
+      };
+    });
+    return normalized;
+  },
+
+  deleteGoal: async (goalId) => {
+    const repo = await getLocalFinanceRepository();
+    await repo.deleteGoal(goalId);
+    set((state) => ({
+      goals: state.goals.filter((g) => g.id !== goalId),
+      goalContributions: state.goalContributions.filter(
+        (c) => c.goalId !== goalId
+      ),
+    }));
+  },
+
+  contributeToGoal: async ({ goalId, amountPaise, type, date, note }) => {
+    const existing = get().goals.find((g) => g.id === goalId);
+    if (!existing) return null;
+
+    const cleanAmount = Math.max(0, Math.round(amountPaise));
+    if (cleanAmount <= 0) return null;
+
+    const effectiveDelta = type === 'add' ? cleanAmount : -cleanAmount;
+    const nextSaved = Math.max(0, existing.savedPaise + effectiveDelta);
+    const wasCompleted = Boolean(existing.isCompleted);
+    const isNowCompleted =
+      existing.targetPaise > 0 && nextSaved >= existing.targetPaise;
+
+    const updatedGoal: Goal = {
+      ...existing,
+      savedPaise: nextSaved,
+      isCompleted: isNowCompleted,
+      completedAt: isNowCompleted
+        ? existing.completedAt ?? new Date().toISOString()
+        : undefined,
+    };
+
+    const contribution: GoalContribution = {
+      id: `gc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      goalId,
+      amountPaise: cleanAmount,
+      date: date ?? toISODateString(new Date()),
+      type,
+      note: note?.trim() || undefined,
+    };
+
+    const repo = await getLocalFinanceRepository();
+    await repo.upsertGoal(updatedGoal);
+    await repo.addGoalContribution(contribution);
+
+    set((state) => ({
+      goals: state.goals.map((g) => (g.id === goalId ? updatedGoal : g)),
+      goalContributions: [contribution, ...state.goalContributions],
+    }));
+
+    return {
+      goal: updatedGoal,
+      justCompleted: !wasCompleted && isNowCompleted,
+    };
+  },
+
+  syncEmergencyFundGoal: async () => {
+    const { settings, loans, goals } = get();
+    const targetPaise = Math.max(
+      100_000,
+      computeEmergencyFundTargetPaise({ settings, loans })
+    );
+    const existingEf = goals.find((g) => g.isEmergencyFund);
+
+    const deadlineDate = new Date();
+    deadlineDate.setMonth(deadlineDate.getMonth() + 6);
+
+    const nextGoal: Goal = existingEf
+      ? {
+          ...existingEf,
+          targetPaise,
+          isCompleted: existingEf.savedPaise >= targetPaise,
+          completedAt:
+            existingEf.savedPaise >= targetPaise
+              ? existingEf.completedAt ?? new Date().toISOString()
+              : undefined,
+        }
+      : {
+          id: `goal-ef-${Date.now()}`,
+          name: 'Emergency Fund',
+          icon: 'shield-check',
+          targetPaise,
+          savedPaise: 0,
+          deadline: toISODateString(deadlineDate),
+          priority: 'high',
+          isEmergencyFund: true,
+          inflationEnabled: false,
+          createdAt: new Date().toISOString(),
+        };
+
+    return get().upsertGoal(nextGoal);
+  },
+
+  applyPrioritySavingsToGoals: async (savingsPaise) => {
+    const { settings, loans, goals } = get();
+    const emergencyTargetPaise = computeEmergencyFundTargetPaise({
+      settings,
+      loans,
+    });
+    const plan = allocateSavingsAcrossGoals({
+      savingsPaise,
+      goals,
+      emergencyFundRuleEnabled: settings.emergencyFundRuleEnabled,
+      emergencyTargetPaise,
+    });
+
+    if (plan.allocations.length === 0) return 0;
+
+    const today = toISODateString(new Date());
+    for (const item of plan.allocations) {
+      await get().contributeToGoal({
+        goalId: item.goalId,
+        amountPaise: item.amountPaise,
+        type: 'add',
+        date: today,
+        note: 'Auto-funded by priority rule',
+      });
+    }
+
+    return plan.totalAllocatedPaise;
   },
 }));

@@ -11,9 +11,11 @@ import {
   Film,
   Fuel,
   Gift,
+  GraduationCap,
   HeartPulse,
   Home,
   Landmark,
+  Laptop,
   LucideIcon,
   Navigation,
   PiggyBank,
@@ -21,6 +23,7 @@ import {
   Receipt,
   ShieldCheck,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Target,
   TrendingUp,
@@ -58,6 +61,9 @@ const ICON_MAP: Record<string, LucideIcon> = {
   coins: Coins,
   receipt: Receipt,
   'arrow-left-right': ArrowLeftRight,
+  laptop: Laptop,
+  'graduation-cap': GraduationCap,
+  smartphone: Smartphone,
 };
 
 export type AppIconName = keyof typeof ICON_MAP;

@@ -177,6 +177,8 @@ export interface Goal {
   deadline: string;
   priority: GoalPriority;
   isEmergencyFund?: boolean;
+  inflationEnabled?: boolean;
+  customInflationRatePercent?: number;
   isCompleted?: boolean;
   completedAt?: string;
   createdAt: string;
