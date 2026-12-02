@@ -26,6 +26,7 @@ import { formatDisplayDate, parseRupeeInputToPaise, toISODateString } from '@/li
 import { useAppTheme } from '@/theme';
 
 import { FundPickerSheet } from './FundPickerSheet';
+import { MarketProxyCard } from './MarketProxyCard';
 
 function yearsAgoIso(years: number): string {
   const d = new Date();
@@ -379,6 +380,9 @@ export function RealSipSection() {
           </View>
         </Card>
       ) : null}
+
+      {/* Phase 2 Server Market Proxy (Gold/Silver & Indices when backend is connected) */}
+      <MarketProxyCard />
 
       <FundPickerSheet
         visible={pickerOpen}

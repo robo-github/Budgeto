@@ -21,7 +21,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { Lock } from 'lucide-react-native';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -29,7 +29,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Button, Card, LuxuryCanvas } from '@/components';
 import { refreshStaleApiDataInBackground } from '@/lib/api';
 import { syncRollingNotifications } from '@/lib/notifications';
-import { useFinanceStore } from '@/store';
+import { useAuthStore, useFinanceStore } from '@/store';
 import { ThemeProvider, useAppTheme } from '@/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -45,6 +45,7 @@ function RootNavigator() {
   const incomeStreams = useFinanceStore((s) => s.incomeStreams);
   const holdings = useFinanceStore((s) => s.holdings);
   const hydrate = useFinanceStore((s) => s.hydrate);
+  const hydrateAuth = useAuthStore((s) => s.hydrateAuth);
 
   const [sessionUnlocked, setSessionUnlocked] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -56,7 +57,8 @@ function RootNavigator() {
 
   useEffect(() => {
     void hydrate();
-  }, [hydrate]);
+    void hydrateAuth();
+  }, [hydrate, hydrateAuth]);
 
   useEffect(() => {
     if (isHydrated) {
@@ -66,8 +68,9 @@ function RootNavigator() {
 
   useEffect(() => {
     if (!isHydrated) return;
-    const inOnboarding = segments[0] === '(onboarding)';
-    if (!onboardingCompleted && !inOnboarding) {
+    const allowBeforeOnboarding =
+      segments[0] === '(onboarding)' || segments[0] === 'account';
+    if (!onboardingCompleted && !allowBeforeOnboarding) {
       router.replace('/(onboarding)/welcome');
     }
   }, [isHydrated, onboardingCompleted, segments, router]);
@@ -105,9 +108,9 @@ function RootNavigator() {
       return result.success
         ? { unlocked: true, error: null as string | null }
         : {
-            unlocked: false,
-            error: 'Authentication cancelled. Tap below to unlock.',
-          };
+          unlocked: false,
+          error: 'Authentication cancelled. Tap below to unlock.',
+        };
     } catch {
       return {
         unlocked: false,
@@ -296,6 +299,16 @@ function RootNavigator() {
           options={{
             headerShown: true,
             title: 'Trading & Portfolio',
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.text,
+            headerShadowVisible: false,
+          }}
+        />
+        <Stack.Screen
+          name="account"
+          options={{
+            headerShown: true,
+            title: 'Budgeto Cloud & Auth',
             headerStyle: { backgroundColor: colors.background },
             headerTintColor: colors.text,
             headerShadowVisible: false,

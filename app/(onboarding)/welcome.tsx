@@ -191,6 +191,21 @@ export default function OnboardingWelcomeScreen() {
                 {isBusy ? 'Loading demo...' : 'Explore with ₹15,000 sample data'}
               </Text>
             </Pressable>
+            <Pressable
+              onPress={() => router.push('/account')}
+              accessibilityRole="button"
+              accessibilityLabel="Sign in with Google or Budgeto Cloud"
+              style={styles.demoLink}
+            >
+              <Text
+                style={[
+                  typography.caption,
+                  { color: colors.periwinkle },
+                ]}
+              >
+                Already on Budgeto Cloud? Sign in with Google
+              </Text>
+            </Pressable>
           </View>
         </ScrollView>
       </SafeAreaView>

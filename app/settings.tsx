@@ -38,7 +38,7 @@ import {
   syncRollingNotifications,
 } from '@/lib/notifications';
 import { getLocalFinanceRepository } from '@/repositories';
-import { useFinanceStore } from '@/store';
+import { useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import {
   IncomeType,
@@ -52,6 +52,9 @@ export default function SettingsScreen() {
   const { colors, typography, tabularNums, spacing, radii } = useAppTheme();
 
   const settings = useFinanceStore((s) => s.settings);
+  const cloudUser = useAuthStore((s) => s.user);
+  const cloudToken = useAuthStore((s) => s.token);
+  const lastSyncedAt = useAuthStore((s) => s.lastSyncedAt);
   const incomeStreams = useFinanceStore((s) => s.incomeStreams);
   const loans = useFinanceStore((s) => s.loans);
   const holdings = useFinanceStore((s) => s.holdings);
@@ -250,6 +253,33 @@ export default function SettingsScreen() {
         }}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Cloud Account & Google Sync */}
+        <Card glass>
+          <Text style={[typography.heading, { color: colors.text }]}>
+            Budgeto Cloud & Google Sync
+          </Text>
+          <Text
+            style={[
+              typography.caption,
+              { color: colors.muted, marginTop: 4, marginBottom: spacing.md },
+            ]}
+          >
+            {cloudToken && cloudUser
+              ? `Signed in as ${cloudUser.name} (${cloudUser.email})${
+                  lastSyncedAt ? ` • Last synced ${lastSyncedAt.slice(0, 10)}` : ''
+                }`
+              : 'Sign in with Google or Email to sync your encrypted snapshot to MongoDB Atlas across devices.'}
+          </Text>
+          <Button
+            label={
+              cloudToken ? 'Manage Cloud Account & Sync' : 'Sign In / Connect Cloud'
+            }
+            variant="primary"
+            fullWidth
+            onPress={() => router.push('/account')}
+          />
+        </Card>
+
         {/* Profile & Income */}
         <Card glass>
         <Text style={[typography.heading, { color: colors.text }]}>

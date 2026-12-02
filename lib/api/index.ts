@@ -1,3 +1,4 @@
+export * from './backend';
 export * from './backgroundRefresh';
 export * from './cache';
 export * from './client';
