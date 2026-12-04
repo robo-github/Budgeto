@@ -9,18 +9,33 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://budgeto-vrj9.onrender.com",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "775949448687-3cii613blkav2d6f7b5jf2f32j8pt5cr.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "775949448687-01ivotikm295d8tb96kjvpf2i0jmk6rg.apps.googleusercontent.com"
       }
     },
     "preview": {
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://budgeto-vrj9.onrender.com",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "775949448687-3cii613blkav2d6f7b5jf2f32j8pt5cr.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "775949448687-01ivotikm295d8tb96kjvpf2i0jmk6rg.apps.googleusercontent.com"
       }
     },
     "production": {
       "autoIncrement": true,
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://budgeto-vrj9.onrender.com",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "775949448687-3cii613blkav2d6f7b5jf2f32j8pt5cr.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "775949448687-01ivotikm295d8tb96kjvpf2i0jmk6rg.apps.googleusercontent.com"
       }
     }
   },
