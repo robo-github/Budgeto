@@ -13,6 +13,7 @@ import {
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -232,14 +233,19 @@ export default function CloudAccountScreen() {
         }}
       />
 
-      <ScrollView
-        contentContainerStyle={{
-          padding: spacing.xl,
-          paddingBottom: 60,
-          gap: spacing.md,
-        }}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 24}
+        style={{ flex: 1 }}
       >
+        <ScrollView
+          contentContainerStyle={{
+            padding: spacing.xl,
+            paddingBottom: 60,
+            gap: spacing.md,
+          }}
+          keyboardShouldPersistTaps="handled"
+        >
         {/* Server URL Config Card */}
         <Card glass>
           <View style={styles.rowBetween}>
@@ -538,7 +544,8 @@ export default function CloudAccountScreen() {
             </View>
           </Card>
         )}
-      </ScrollView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       <Snackbar
         visible={toast !== null}

@@ -1,6 +1,7 @@
 import { X } from 'lucide-react-native';
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -8,6 +9,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import Animated, {
@@ -40,9 +42,25 @@ export function BottomSheet({
   const { colors, typography, radii, spacing, minTouchTarget, reducedMotion } =
     useAppTheme();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const translateY = useSharedValue(400);
   const backdropOpacity = useSharedValue(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (visible) {
@@ -67,6 +85,17 @@ export function BottomSheet({
     opacity: backdropOpacity.value,
   }));
 
+  const effectiveKeyboardHeight =
+    visible && Platform.OS === 'android' ? keyboardHeight : 0;
+  const maxDefaultHeight = Math.round((windowHeight * maxHeightPercent) / 100);
+  const sheetMaxHeight =
+    effectiveKeyboardHeight > 0
+      ? Math.min(
+          maxDefaultHeight,
+          Math.max(windowHeight - effectiveKeyboardHeight - insets.top - 16, 220)
+        )
+      : maxDefaultHeight;
+
   return (
     <Modal
       visible={visible}
@@ -74,10 +103,16 @@ export function BottomSheet({
       animationType="none"
       onRequestClose={onClose}
       statusBarTranslucent
+      navigationBarTranslucent
     >
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.modalRoot}
+        style={[
+          styles.modalRoot,
+          effectiveKeyboardHeight > 0
+            ? { paddingBottom: effectiveKeyboardHeight }
+            : undefined,
+        ]}
       >
         <Animated.View
           style={[
@@ -101,8 +136,11 @@ export function BottomSheet({
               backgroundColor: colors.card,
               borderTopLeftRadius: radii.cardLg,
               borderTopRightRadius: radii.cardLg,
-              paddingBottom: Math.max(insets.bottom, spacing.xl),
-              maxHeight: `${maxHeightPercent}%`,
+              paddingBottom:
+                effectiveKeyboardHeight > 0
+                  ? spacing.md
+                  : Math.max(insets.bottom, spacing.xl),
+              maxHeight: sheetMaxHeight,
               borderTopWidth: 1,
               borderColor: colors.border,
             },
@@ -159,10 +197,13 @@ export function BottomSheet({
 
           <ScrollView
             bounces={false}
+            showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
             contentContainerStyle={{
               paddingHorizontal: spacing.xl,
               paddingTop: spacing.xs,
+              paddingBottom: spacing.md,
             }}
           >
             {children}

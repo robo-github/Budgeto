@@ -147,7 +147,8 @@ export default function OnboardingIncomeScreen() {
     >
       <OnboardingHeader step={1} totalSteps={4} />
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 20}
         style={{ flex: 1 }}
       >
         <ScrollView

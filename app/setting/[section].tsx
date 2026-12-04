@@ -2,6 +2,7 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
@@ -270,15 +271,20 @@ export default function SettingSectionScreen() {
     <LuxuryCanvas>
       <Stack.Screen options={{ title: SECTION_TITLES[section] }} />
 
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={{
-          padding: spacing.xl,
-          gap: spacing.lg,
-          paddingBottom: spacing.xxxl,
-        }}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 24}
+        style={{ flex: 1 }}
       >
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={{
+            padding: spacing.xl,
+            gap: spacing.lg,
+            paddingBottom: spacing.xxxl,
+          }}
+          keyboardShouldPersistTaps="handled"
+        >
         {section === 'profile' ? (
           <Card glass>
             <Text style={[typography.heading, { color: colors.text }]}>
@@ -678,13 +684,14 @@ export default function SettingSectionScreen() {
           onAdded={(name) => setToast(`Added stream: ${name}`)}
         />
 
-        <Snackbar
-          visible={toast !== null}
-          message={toast ?? ''}
-          onDismiss={() => setToast(null)}
-          tone="success"
-        />
-      </ScrollView>
+          <Snackbar
+            visible={toast !== null}
+            message={toast ?? ''}
+            onDismiss={() => setToast(null)}
+            tone="success"
+          />
+        </ScrollView>
+      </KeyboardAvoidingView>
     </LuxuryCanvas>
   );
 }
