@@ -59,7 +59,6 @@ export default function SettingsScreen() {
   const loans = useFinanceStore((s) => s.loans);
   const holdings = useFinanceStore((s) => s.holdings);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
-  const toggleModule = useFinanceStore((s) => s.toggleModule);
   const toggleDemoData = useFinanceStore((s) => s.toggleDemoData);
   const importSnapshotData = useFinanceStore((s) => s.importSnapshotData);
   const resetOnboardingDraftFromSettings = useFinanceStore(
@@ -469,7 +468,7 @@ export default function SettingsScreen() {
       {/* Active Features & Streams */}
       <Card glass>
         <Text style={[typography.heading, { color: colors.text }]}>
-          Active Features & Income
+          Income & Loans
         </Text>
         <Text
           style={[
@@ -477,21 +476,9 @@ export default function SettingsScreen() {
             { color: colors.muted, marginTop: 2, marginBottom: spacing.sm },
           ]}
         >
-          Only show the trackers and quick actions you actually use
+          Manage your recurring income streams and active loans
         </Text>
-        <ToggleRow
-          title="Delivery / Gig Earnings Tracker"
-          subtitle="Show delivery shift logging, fuel costs & net hourly profit"
-          value={settings.enabledModules.gigWork}
-          onValueChange={(val) => void toggleModule('gigWork', val)}
-        />
-        <ToggleRow
-          title="Trading & Investing Tracker"
-          subtitle="Show Trading Capital bucket and Trades Journal"
-          value={settings.enabledModules.trading}
-          onValueChange={(val) => void toggleModule('trading', val)}
-        />
-        <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
+        <View style={{ marginTop: spacing.xs, gap: spacing.sm }}>
           <Button
             label={`Manage Income Streams (${incomeStreams.length})`}
             variant="secondary"

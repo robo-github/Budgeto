@@ -18,9 +18,7 @@ interface ManageStreamsSheetProps {
 const STREAM_TYPES: { label: string; value: IncomeStreamType }[] = [
   { label: 'Fixed Salary', value: 'salary' },
   { label: 'Freelance', value: 'freelance' },
-  { label: 'Gig / Delivery', value: 'gig' },
   { label: 'Rental', value: 'rental' },
-  { label: 'Trading', value: 'trading' },
   { label: 'Other', value: 'other' },
 ];
 

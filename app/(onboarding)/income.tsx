@@ -18,7 +18,6 @@ import {
   Card,
   Chip,
   SegmentedControl,
-  ToggleRow,
 } from '@/components';
 import { OnboardingHeader } from '@/features/onboarding/OnboardingHeader';
 import {
@@ -35,7 +34,6 @@ const QUICK_INCOMES = [15_000, 30_000, 50_000, 100_000];
 const EXTRA_STREAM_TYPES: { label: string; value: IncomeStreamType }[] = [
   { label: 'Salary', value: 'salary' },
   { label: 'Freelance', value: 'freelance' },
-  { label: 'Gig / Delivery', value: 'gig' },
   { label: 'Rental', value: 'rental' },
   { label: 'Other', value: 'other' },
 ];
@@ -55,10 +53,6 @@ export default function OnboardingIncomeScreen() {
   });
   const [incomeType, setIncomeType] = useState<IncomeType>(draft.incomeType);
   const [streams, setStreams] = useState<IncomeStream[]>(draft.streams);
-  const [gigEnabled, setGigEnabled] = useState(draft.enabledModules.gigWork);
-  const [tradingEnabled, setTradingEnabled] = useState(
-    draft.enabledModules.trading
-  );
 
   // Inline extra stream adder
   const [extraName, setExtraName] = useState('');
@@ -100,8 +94,6 @@ export default function OnboardingIncomeScreen() {
     };
 
     setStreams((prev) => [...prev, newStream]);
-    if (extraType === 'gig') setGigEnabled(true);
-    if (extraType === 'trading') setTradingEnabled(true);
     setExtraName('');
     setExtraAmount('');
   };
@@ -137,10 +129,7 @@ export default function OnboardingIncomeScreen() {
       monthlyIncomePaise: primaryPaise + extraSumPaise,
       incomeType,
       streams: combinedStreams,
-      enabledModules: {
-        gigWork: gigEnabled,
-        trading: tradingEnabled,
-      },
+      enabledModules: { ...draft.enabledModules },
     });
     router.push('/(onboarding)/expenses');
   };
@@ -385,30 +374,6 @@ export default function OnboardingIncomeScreen() {
                   <Plus size={20} color={colors.primary} />
                 </Pressable>
               </View>
-            </Card>
-
-            {/* Optional features */}
-            <Card style={{ marginTop: spacing.md }}>
-              <Text
-                style={[
-                  typography.bodySemibold,
-                  { color: colors.text, marginBottom: spacing.xs },
-                ]}
-              >
-                Tailor your quick actions
-              </Text>
-              <ToggleRow
-                title="I do Delivery / Gig work"
-                subtitle="Shows shift & fuel profit tracker (Swiggy, Zomato, Zepto)"
-                value={gigEnabled}
-                onValueChange={setGigEnabled}
-              />
-              <ToggleRow
-                title="I trade stocks / F&O / crypto"
-                subtitle="Shows Trading Capital wallet & Trades Journal"
-                value={tradingEnabled}
-                onValueChange={setTradingEnabled}
-              />
             </Card>
 
             <Card style={{ marginTop: spacing.md }}>

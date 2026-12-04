@@ -132,7 +132,7 @@ function monthsFromNowISO(months: number): string {
 }
 
 /**
- * Generates a realistic ₹15,000 salary + gig delivery + EMI sample dataset.
+ * Generates a realistic ₹15,000 salary + freelance + EMI sample dataset.
  */
 export function createDemoSnapshot(
   existingThemeMode?: UserSettings['themeMode']
@@ -149,7 +149,7 @@ export function createDemoSnapshot(
     onboardingCompleted: true,
     demoDataEnabled: true,
     enabledModules: {
-      gigWork: true,
+      gigWork: false,
       trading: false,
     },
     fixedMonthlyExpenses: [
@@ -173,11 +173,10 @@ export function createDemoSnapshot(
       lastConfirmedMonth: monthKey,
     },
     {
-      id: 'stream-gig-swiggy',
-      name: 'Swiggy Delivery',
-      type: 'gig',
+      id: 'stream-freelance-demo',
+      name: 'Weekend Consulting',
+      type: 'freelance',
       defaultAmountPaise: 0,
-      platform: 'Swiggy',
       active: true,
     },
   ];
@@ -232,22 +231,13 @@ export function createDemoSnapshot(
       createdAt: new Date().toISOString(),
     },
     {
-      id: 'demo-income-gig-1',
+      id: 'demo-income-freelance-1',
       amountPaise: 85_000,
-      source: 'gig',
-      streamId: 'stream-gig-swiggy',
+      source: 'freelance',
+      streamId: 'stream-freelance-demo',
       isStable: false,
       date: daysAgoISO(1),
-      note: 'Evening delivery shift',
-      gigDetails: {
-        platform: 'Swiggy',
-        earningsPaise: 95_000,
-        tipsPaise: 10_000,
-        fuelCostPaise: 20_000,
-        hoursWorked: 5,
-        distanceKm: 48,
-        taxSetAsidePaise: 8_500,
-      },
+      note: 'Client design project',
       splitSnapshot: calculateSmartSplit({
         amountPaise: 85_000,
         ratio,
