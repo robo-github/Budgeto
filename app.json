@@ -15,6 +15,9 @@
     "android": {
       "package": "com.anand.budgeto",
       "versionCode": 1,
+      "scheme": [
+        "com.anand.budgeto"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#05050B",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
