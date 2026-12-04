@@ -21,6 +21,15 @@ export function createApp(env: ServerEnv): Application {
   );
   app.use(express.json({ limit: '5mb' }));
 
+  app.get('/', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      service: 'budgeto-api',
+      health: '/health',
+      endpoints: ['/health', '/api/auth', '/api/sync', '/api/market'],
+    });
+  });
+
   app.get('/health', (_req: Request, res: Response) => {
     res.json({
       ok: true,
