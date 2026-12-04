@@ -33,7 +33,6 @@ import {
   EmptyState,
   GlassSurface,
   GoalCard,
-  LiveMarketTicker,
   LuxuryCanvas,
   Snackbar,
   TransactionRow,
@@ -364,9 +363,6 @@ export default function HomeScreen() {
                   <SettingsIcon size={20} color={colors.white} />
                 </Pressable>
               </View>
-
-              {/* Live Scrolling Metals & Market Ticker */}
-              <LiveMarketTicker />
 
               {/* Centered Hero Balance */}
               <View style={styles.heroBalanceCenter}>
