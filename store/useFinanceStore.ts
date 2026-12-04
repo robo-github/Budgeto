@@ -203,7 +203,7 @@ interface FinanceStoreState {
 }
 
 const initialDraft: OnboardingDraft = {
-  userName: 'Anand',
+  userName: '',
   monthlyIncomePaise: 1_500_000,
   incomeType: 'fixed',
   streams: [],
@@ -342,7 +342,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
 
       const nextSettings: UserSettings = {
         ...settings,
-        userName: onboardingDraft.userName.trim() || 'Anand',
+        userName: onboardingDraft.userName.trim(),
         defaultMonthlyIncomePaise: onboardingDraft.monthlyIncomePaise,
         incomeType: onboardingDraft.incomeType,
         fixedMonthlyExpenses: nonZeroFixed,

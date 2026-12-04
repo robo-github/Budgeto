@@ -11,7 +11,7 @@ export const snapshotPayloadSchema = z.object({
   exportedAt: z.string().min(1),
   settings: z
     .object({
-      userName: z.string().min(1),
+      userName: z.string(),
       currency: z.literal('INR'),
     })
     .passthrough(),

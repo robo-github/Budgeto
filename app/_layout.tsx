@@ -46,12 +46,15 @@ function RootNavigator() {
   const holdings = useFinanceStore((s) => s.holdings);
   const hydrate = useFinanceStore((s) => s.hydrate);
   const hydrateAuth = useAuthStore((s) => s.hydrateAuth);
+  const authHydrated = useAuthStore((s) => s.authHydrated);
+  const authToken = useAuthStore((s) => s.token);
 
   const [sessionUnlocked, setSessionUnlocked] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const appStateRef = useRef(AppState.currentState);
 
   const onboardingCompleted = settings.onboardingCompleted;
+  const demoDataEnabled = settings.demoDataEnabled;
   const storedThemeMode = settings.themeMode;
   const biometricLockEnabled = settings.biometricLockEnabled;
 
@@ -67,13 +70,22 @@ function RootNavigator() {
   }, [isHydrated, storedThemeMode, setThemeMode]);
 
   useEffect(() => {
-    if (!isHydrated) return;
-    const allowBeforeOnboarding =
+    if (!isHydrated || !authHydrated) return;
+    const allowBeforeReady =
       segments[0] === '(onboarding)' || segments[0] === 'account';
-    if (!onboardingCompleted && !allowBeforeOnboarding) {
+    const needsAuthFirst = !authToken && !demoDataEnabled;
+    if ((needsAuthFirst || !onboardingCompleted) && !allowBeforeReady) {
       router.replace('/(onboarding)/welcome');
     }
-  }, [isHydrated, onboardingCompleted, segments, router]);
+  }, [
+    isHydrated,
+    authHydrated,
+    authToken,
+    demoDataEnabled,
+    onboardingCompleted,
+    segments,
+    router,
+  ]);
 
   useEffect(() => {
     if (!isHydrated) return;

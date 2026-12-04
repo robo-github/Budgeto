@@ -26,7 +26,7 @@ export const SNAPSHOT_VERSION = 2;
 export function createDefaultSettings(): UserSettings {
   return {
     id: 'default-user',
-    userName: 'Anand',
+    userName: '',
     currency: DEFAULT_CURRENCY,
     themeMode: 'dark',
     incomeType: 'fixed',

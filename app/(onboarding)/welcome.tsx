@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient as SvgGrad, Path, Rect, Stop } from 'react-native-svg';
 
 import { Button } from '@/components';
-import { useFinanceStore } from '@/store';
+import { useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 
 export default function OnboardingWelcomeScreen() {
@@ -15,6 +15,7 @@ export default function OnboardingWelcomeScreen() {
   const { colors, typography, spacing } = useAppTheme();
   const toggleDemoData = useFinanceStore((s) => s.toggleDemoData);
   const isBusy = useFinanceStore((s) => s.isBusy);
+  const authToken = useAuthStore((s) => s.token);
 
   const handleLoadDemo = async () => {
     await toggleDemoData(true);
@@ -169,11 +170,13 @@ export default function OnboardingWelcomeScreen() {
           {/* Signature Pill CTA + Circular Arrow */}
           <View style={{ gap: spacing.md }}>
             <Button
-              label="Get Started"
+              label={authToken ? 'Continue Setup' : 'Sign in with Google / Account'}
               variant="white"
               withArrowCircle
               fullWidth
-              onPress={() => router.push('/(onboarding)/income')}
+              onPress={() =>
+                router.push(authToken ? '/(onboarding)/income' : '/account')
+              }
             />
             <Pressable
               onPress={() => void handleLoadDemo()}
@@ -189,21 +192,6 @@ export default function OnboardingWelcomeScreen() {
                 ]}
               >
                 {isBusy ? 'Loading demo...' : 'Explore with ₹15,000 sample data'}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => router.push('/account')}
-              accessibilityRole="button"
-              accessibilityLabel="Sign in with Google or Budgeto Cloud"
-              style={styles.demoLink}
-            >
-              <Text
-                style={[
-                  typography.caption,
-                  { color: colors.periwinkle },
-                ]}
-              >
-                Already on Budgeto Cloud? Sign in with Google
               </Text>
             </Pressable>
           </View>

@@ -7,7 +7,7 @@ const backupEnvelopeSchema = z.object({
   version: z.number().int().positive(),
   exportedAt: z.string().min(1),
   settings: z.object({
-    userName: z.string().min(1),
+    userName: z.string(),
     currency: z.literal('INR'),
   }).passthrough(),
   buckets: z.array(z.unknown()),

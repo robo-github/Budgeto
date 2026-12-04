@@ -121,7 +121,7 @@ export default function SettingSectionScreen() {
       return;
     }
     await updateSettings({
-      userName: nameInput.trim() || 'Anand',
+      userName: nameInput.trim(),
       defaultMonthlyIncomePaise: parsedIncome,
     });
     setToast('Profile and default income updated');

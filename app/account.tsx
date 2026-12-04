@@ -1,4 +1,5 @@
 import * as Google from 'expo-auth-session/providers/google';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { Stack, useRouter } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import {
@@ -10,7 +11,7 @@ import {
   ShieldCheck,
   UserCheck,
 } from 'lucide-react-native';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Platform,
   Pressable,
@@ -59,6 +60,9 @@ export default function CloudAccountScreen() {
 
   const settings = useFinanceStore((s) => s.settings);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
+  const updateOnboardingDraft = useFinanceStore(
+    (s) => s.updateOnboardingDraft
+  );
 
   const [mode, setMode] = useState<AuthMode>('login');
   const [name, setName] = useState(settings.userName || '');
@@ -81,14 +85,63 @@ export default function CloudAccountScreen() {
       webClientId:
         API_CONFIG.googleClientIds.web || 'unconfigured.apps.googleusercontent.com',
       androidClientId:
-        API_CONFIG.googleClientIds.android ||
-        API_CONFIG.googleClientIds.web ||
-        'unconfigured.apps.googleusercontent.com',
+        API_CONFIG.googleClientIds.android || 'unconfigured.apps.googleusercontent.com',
       iosClientId:
         API_CONFIG.googleClientIds.ios ||
         API_CONFIG.googleClientIds.web ||
         'unconfigured.apps.googleusercontent.com',
     });
+
+  const completeSignedInNavigation = useCallback(
+    async (justRegistered: boolean) => {
+      const signedUser = useAuthStore.getState().user;
+      const accountName = signedUser?.name?.trim() || '';
+
+      if (justRegistered) {
+        if (accountName) {
+          updateOnboardingDraft({ userName: accountName });
+          await updateSettings({ userName: accountName });
+        }
+        if (useFinanceStore.getState().settings.onboardingCompleted) {
+          await pushLocalToCloud();
+          setToast('Account created & synced to MongoDB');
+          router.replace('/(tabs)');
+        } else {
+          router.replace('/(onboarding)/income');
+        }
+        return;
+      }
+
+      const pullRes = await pullCloudToLocal();
+      const latestSettings = useFinanceStore.getState().settings;
+      if (accountName && !latestSettings.userName.trim()) {
+        updateOnboardingDraft({ userName: accountName });
+        await updateSettings({ userName: accountName });
+      }
+
+      if (pullRes.ok && pullRes.hadData) {
+        setToast('Signed in & restored cloud snapshot');
+        router.replace(
+          useFinanceStore.getState().settings.onboardingCompleted
+            ? '/(tabs)'
+            : '/(onboarding)/income'
+        );
+        return;
+      }
+
+      if (latestSettings.onboardingCompleted) {
+        await pushLocalToCloud();
+        setToast('Signed in & backed up your local wallet');
+        router.replace('/(tabs)');
+      } else {
+        if (accountName) {
+          updateOnboardingDraft({ userName: accountName });
+        }
+        router.replace('/(onboarding)/income');
+      }
+    },
+    [pullCloudToLocal, pushLocalToCloud, router, updateOnboardingDraft, updateSettings]
+  );
 
   useEffect(() => {
     if (googleResponse?.type !== 'success') return;
@@ -100,30 +153,12 @@ export default function CloudAccountScreen() {
     let active = true;
     void signInGoogle(idToken).then(async (ok) => {
       if (!active || !ok) return;
-      const pullRes = await pullCloudToLocal();
-      if (pullRes.ok && pullRes.hadData) {
-        setToast('Signed in with Google & restored cloud data');
-      } else {
-        await pushLocalToCloud();
-        setToast('Signed in with Google & backed up your local wallet');
-      }
-      if (!settings.onboardingCompleted) {
-        await updateSettings({ onboardingCompleted: true });
-        router.replace('/(tabs)');
-      }
+      await completeSignedInNavigation(false);
     });
     return () => {
       active = false;
     };
-  }, [
-    googleResponse,
-    signInGoogle,
-    pullCloudToLocal,
-    pushLocalToCloud,
-    settings.onboardingCompleted,
-    updateSettings,
-    router,
-  ]);
+  }, [googleResponse, signInGoogle, completeSignedInNavigation]);
 
   const handleSaveServerUrl = async () => {
     await setApiBaseUrl(urlDraft);
@@ -147,21 +182,7 @@ export default function CloudAccountScreen() {
         : await signUpEmail(name.trim() || 'Budgeto User', cleanEmail, password);
 
     if (ok) {
-      if (mode === 'register') {
-        await pushLocalToCloud();
-        setToast('Account created & data synced to MongoDB');
-      } else {
-        const pull = await pullCloudToLocal();
-        setToast(
-          pull.ok && pull.hadData
-            ? 'Signed in & synced cloud snapshot'
-            : 'Signed in cleanly'
-        );
-      }
-      if (!settings.onboardingCompleted) {
-        await updateSettings({ onboardingCompleted: true });
-        router.replace('/(tabs)');
-      }
+      await completeSignedInNavigation(mode === 'register');
     }
   };
 
@@ -170,13 +191,35 @@ export default function CloudAccountScreen() {
     if (!apiBaseUrl && urlDraft.trim()) {
       await setApiBaseUrl(urlDraft);
     }
+    const isExpoGo =
+      Platform.OS !== 'web' &&
+      (Constants.executionEnvironment === ExecutionEnvironment.StoreClient ||
+        Constants.appOwnership === 'expo');
+    if (isExpoGo) {
+      setToast(
+        'Google Sign-In requires the installed EAS APK (Google blocks Expo Go redirects). Use Email/Password here or install the APK.'
+      );
+      return;
+    }
+    if (Platform.OS === 'android' && !API_CONFIG.googleClientIds.android) {
+      setToast(
+        'Missing Android OAuth Client ID in this build. Rebuild with eas.json env configured.'
+      );
+      return;
+    }
     if (!hasGoogleConfig) {
       setToast(
         'Add EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID in root .env to enable Google login'
       );
       return;
     }
-    await promptGoogleAsync();
+    const result = await promptGoogleAsync();
+    if (result?.type === 'error') {
+      setToast(
+        result.error?.message ||
+          'Google Sign-In failed. Check Android SHA-1 & Custom URI scheme.'
+      );
+    }
   };
 
   return (

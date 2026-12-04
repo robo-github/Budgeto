@@ -58,9 +58,8 @@ export default function SettingsMenuScreen() {
       title: 'Budgeto Cloud & Google Sync',
       subtitle:
         cloudToken && cloudUser
-          ? `Signed in as ${cloudUser.name}${
-              lastSyncedAt ? ` • Synced ${lastSyncedAt.slice(0, 10)}` : ''
-            }`
+          ? `Signed in as ${cloudUser.name}${lastSyncedAt ? ` • Synced ${lastSyncedAt.slice(0, 10)}` : ''
+          }`
           : 'Sign in with Google or Email to sync snapshots',
       icon: <Cloud size={18} color={colors.periwinkle} />,
       tintColor: colors.primarySoft,
@@ -75,7 +74,7 @@ export default function SettingsMenuScreen() {
     {
       id: 'profile',
       title: 'Profile & Income',
-      subtitle: `${settings.userName || 'Anand'} • ${formatCurrency(
+      subtitle: `${settings.userName || cloudUser?.name || 'Not set'} • ${formatCurrency(
         settings.defaultMonthlyIncomePaise
       )}/mo`,
       icon: <User size={18} color={colors.primary} />,
@@ -93,9 +92,8 @@ export default function SettingsMenuScreen() {
     {
       id: 'income-loans',
       title: 'Income & Loans',
-      subtitle: `${incomeStreams.length} stream${
-        incomeStreams.length === 1 ? '' : 's'
-      } • ${loans.length} loan${loans.length === 1 ? '' : 's'}`,
+      subtitle: `${incomeStreams.length} stream${incomeStreams.length === 1 ? '' : 's'
+        } • ${loans.length} loan${loans.length === 1 ? '' : 's'}`,
       icon: <Repeat size={18} color={colors.emis} />,
       tintColor: colors.warningSoft,
       onPress: () => openSection('income-loans'),
@@ -108,9 +106,8 @@ export default function SettingsMenuScreen() {
       title: 'Notifications & Reminders',
       subtitle:
         activeNotifCount > 0
-          ? `${activeNotifCount} local reminder${
-              activeNotifCount === 1 ? '' : 's'
-            } enabled`
+          ? `${activeNotifCount} local reminder${activeNotifCount === 1 ? '' : 's'
+          } enabled`
           : 'All reminders paused',
       icon: <Bell size={18} color={colors.warning} />,
       tintColor: colors.warningSoft,
@@ -129,9 +126,8 @@ export default function SettingsMenuScreen() {
     {
       id: 'appearance',
       title: 'Appearance',
-      subtitle: `${
-        settings.themeMode.charAt(0).toUpperCase() + settings.themeMode.slice(1)
-      } theme • ₹ INR`,
+      subtitle: `${settings.themeMode.charAt(0).toUpperCase() + settings.themeMode.slice(1)
+        } theme • ₹ INR`,
       icon: <Palette size={18} color={colors.wants} />,
       tintColor: colors.primarySoft,
       onPress: () => openSection('appearance'),

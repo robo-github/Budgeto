@@ -26,7 +26,7 @@ import {
   paiseToRupees,
   parseRupeeInputToPaise,
 } from '@/lib/formatters';
-import { useFinanceStore } from '@/store';
+import { useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import { IncomeStream, IncomeStreamType, IncomeType } from '@/types';
 
@@ -45,8 +45,9 @@ export default function OnboardingIncomeScreen() {
 
   const draft = useFinanceStore((s) => s.onboardingDraft);
   const updateDraft = useFinanceStore((s) => s.updateOnboardingDraft);
+  const authUser = useAuthStore((s) => s.user);
 
-  const [name, setName] = useState(draft.userName);
+  const [name, setName] = useState(draft.userName || authUser?.name || '');
   const [rawDigits, setRawDigits] = useState(() => {
     const rupees = Math.round(paiseToRupees(draft.monthlyIncomePaise));
     return rupees > 0 ? String(rupees) : '';
@@ -124,8 +125,14 @@ export default function OnboardingIncomeScreen() {
         ? streams.map((s) => (s.id === 'stream-primary' ? primaryStream : s))
         : [primaryStream, ...streams];
 
+    const resolvedName = name.trim() || authUser?.name?.trim() || '';
+    if (!resolvedName) {
+      setError('Please enter your name');
+      return;
+    }
+
     updateDraft({
-      userName: name.trim() || 'Anand',
+      userName: resolvedName,
       monthlyIncomePaise: primaryPaise + extraSumPaise,
       incomeType,
       streams: combinedStreams,
@@ -388,7 +395,7 @@ export default function OnboardingIncomeScreen() {
               <TextInput
                 value={name}
                 onChangeText={setName}
-                placeholder="Anand"
+                placeholder="Enter your name"
                 placeholderTextColor={colors.muted}
                 accessibilityLabel="Your first name"
                 style={[

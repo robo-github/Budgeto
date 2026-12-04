@@ -57,7 +57,7 @@ import {
   toISODateString,
   toMonthKey,
 } from '@/lib/formatters';
-import { LoanPaymentUndoPayload, useFinanceStore } from '@/store';
+import { LoanPaymentUndoPayload, useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import { Loan } from '@/types';
 
@@ -73,6 +73,7 @@ export default function HomeScreen() {
     useAppTheme();
 
   const settings = useFinanceStore((s) => s.settings);
+  const authUser = useAuthStore((s) => s.user);
   const buckets = useFinanceStore((s) => s.buckets);
   const categories = useFinanceStore((s) => s.categories);
   const incomeStreams = useFinanceStore((s) => s.incomeStreams);
@@ -298,7 +299,8 @@ export default function HomeScreen() {
     }
   };
 
-  const userInitial = (settings.userName || 'A').charAt(0).toUpperCase();
+  const displayName = settings.userName || authUser?.name || 'Budgeto User';
+  const userInitial = (displayName || 'B').charAt(0).toUpperCase();
 
   return (
     <LuxuryCanvas>
@@ -346,7 +348,7 @@ export default function HomeScreen() {
                         { color: colors.white },
                       ]}
                     >
-                      {settings.userName || 'Anand'}
+                      {displayName}
                     </Text>
                   </View>
                 </View>

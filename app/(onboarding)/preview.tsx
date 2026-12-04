@@ -15,7 +15,7 @@ import {
 import { OnboardingHeader } from '@/features/onboarding/OnboardingHeader';
 import { calculateSplit } from '@/lib/calculations';
 import { formatCurrency } from '@/lib/formatters';
-import { useFinanceStore } from '@/store';
+import { useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 
 export default function OnboardingPreviewScreen() {
@@ -39,6 +39,9 @@ export default function OnboardingPreviewScreen() {
   const handleFinish = async () => {
     updateDraft({ recordInitialIncome: recordInitial });
     await completeOnboarding();
+    if (useAuthStore.getState().token) {
+      await useAuthStore.getState().pushLocalToCloud();
+    }
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     router.replace('/(tabs)');
   };
