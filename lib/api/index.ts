@@ -4,6 +4,7 @@ export * from './cache';
 export * from './client';
 export * from './config';
 export * from './frankfurter';
+export * from './marketTicker';
 export * from './mfapi';
 export * from './worldBank';
 

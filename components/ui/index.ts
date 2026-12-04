@@ -7,6 +7,7 @@ export * from './ConfirmDialog';
 export * from './EmptyState';
 export * from './GlassSurface';
 export * from './IconBadge';
+export * from './LiveMarketTicker';
 export * from './LuxuryCanvas';
 export * from './SegmentedControl';
 export * from './Skeleton';

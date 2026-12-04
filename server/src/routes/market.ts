@@ -239,7 +239,7 @@ export function createMarketRouter(env: ServerEnv): Router {
           : {}),
       };
       if (items.length > 0) {
-        marketCache.set(cacheKey, payload, 900); // 15 min cache
+        marketCache.set(cacheKey, payload, 180); // 3 min cache balances live ticker freshness & 800/day quota
       }
       res.json(payload);
     } catch {

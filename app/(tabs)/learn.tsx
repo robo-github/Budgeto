@@ -15,6 +15,7 @@ import {
   Card,
   Chip,
   GlassSurface,
+  LiveMarketTicker,
   LuxuryCanvas,
   SegmentedControl,
 } from '@/components';
@@ -125,6 +126,8 @@ export default function LearnScreen() {
                   </Text>
                 </GlassSurface>
               </View>
+
+              <LiveMarketTicker />
 
               <GlassSurface
                 tone="hero"

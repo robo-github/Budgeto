@@ -22,6 +22,7 @@ import {
   DonutChart,
   EmptyState,
   LineChart,
+  LiveMarketTicker,
   LuxuryCanvas,
   SegmentedControl,
   Snackbar,
@@ -179,6 +180,8 @@ export default function TradingAndPortfolioScreen() {
         }}
         showsVerticalScrollIndicator={false}
       >
+        <LiveMarketTicker compactMargin />
+
         <SegmentedControl<TradingTab>
           value={tab}
           onChange={setTab}
