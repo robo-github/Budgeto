@@ -55,7 +55,10 @@ const twelveDataQuoteSchema = z.object({
   change: z.union([z.string(), z.number()]).optional(),
   percent_change: z.union([z.string(), z.number()]).optional(),
   status: z.string().optional(),
+  message: z.string().optional(),
 });
+
+const DEFAULT_TWELVEDATA_SYMBOLS = 'INDY,INDA,INFY,USD/INR';
 
 /**
  * Converts per-troy-ounce INR prices into Indian market benchmark units:
@@ -162,7 +165,7 @@ export function createMarketRouter(env: ServerEnv): Router {
     const rawSymbols =
       typeof req.query.symbols === 'string' && req.query.symbols.trim()
         ? req.query.symbols.trim()
-        : 'NIFTY,SENSEX,RELIANCE:NSE,TCS:NSE';
+        : DEFAULT_TWELVEDATA_SYMBOLS;
     const cacheKey = `indices.${rawSymbols}`;
     const cached = marketCache.get<IndicesQuotePayload>(cacheKey);
     if (cached) {
@@ -189,15 +192,24 @@ export function createMarketRouter(env: ServerEnv): Router {
         .slice(0, 8);
 
       const items: IndexQuoteItem[] = [];
+      let lastUpstreamError: string | undefined;
+
       for (const sym of symbolList) {
         const url = `https://api.twelvedata.com/quote?symbol=${encodeURIComponent(
           sym
         )}&apikey=${encodeURIComponent(env.twelvedataApiKey)}`;
         const resp = await fetch(url);
-        if (!resp.ok) continue;
+        if (!resp.ok) {
+          lastUpstreamError = `Twelve Data HTTP ${resp.status}`;
+          continue;
+        }
         const json: unknown = await resp.json();
         const parsed = twelveDataQuoteSchema.safeParse(json);
-        if (!parsed.success || parsed.data.status === 'error') continue;
+        if (!parsed.success) continue;
+        if (parsed.data.status === 'error') {
+          lastUpstreamError = parsed.data.message ?? lastUpstreamError;
+          continue;
+        }
 
         const price = Number(parsed.data.close ?? 0);
         const change = Number(parsed.data.change ?? 0);
@@ -218,6 +230,13 @@ export function createMarketRouter(env: ServerEnv): Router {
         items,
         asOfIso: new Date().toISOString(),
         disclaimer: DISCLAIMER,
+        ...(items.length === 0
+          ? {
+              message:
+                lastUpstreamError ??
+                'No live equity quotes returned for requested symbols.',
+            }
+          : {}),
       };
       if (items.length > 0) {
         marketCache.set(cacheKey, payload, 900); // 15 min cache
