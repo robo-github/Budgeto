@@ -170,7 +170,7 @@ export default function OnboardingWelcomeScreen() {
           {/* Signature Pill CTA + Circular Arrow */}
           <View style={{ gap: spacing.md }}>
             <Button
-              label={authToken ? 'Continue Setup' : 'Sign in with Google / Account'}
+              label={authToken ? 'Continue Setup' : 'Get Started'}
               variant="white"
               withArrowCircle
               fullWidth

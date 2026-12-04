@@ -232,9 +232,32 @@ export function getLoanPayoffSummary(
   };
 }
 
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+] as const;
+
+export function formatLoanScheduleLabel(loan: Loan): string {
+  if (loan.cadence === 'yearly' && loan.dueMonth) {
+    const monthLabel = SHORT_MONTHS[loan.dueMonth - 1] ?? `M${loan.dueMonth}`;
+    return `Yearly • ${loan.dueDay} ${monthLabel}`;
+  }
+  return `Monthly • Day ${loan.dueDay}`;
+}
+
 /**
- * Determines current due status, clamped due date (handling 31st in Feb/30-day months),
- * days remaining, or days overdue.
+ * Determines current due status, clamped due date (handling 31st in Feb/30-day months
+ * and yearly cadence loans), days remaining, or days overdue.
  */
 export function getLoanDueStatus(
   loan: Loan,
@@ -244,6 +267,57 @@ export function getLoanDueStatus(
   const month0 = referenceDate.getMonth();
   const todayDay = referenceDate.getDate();
   const currentMonthKey = toMonthKey(toISODateString(referenceDate));
+
+  if (loan.cadence === 'yearly' && loan.dueMonth && loan.dueMonth >= 1 && loan.dueMonth <= 12) {
+    const dueMonth0 = loan.dueMonth - 1;
+    const clampedDay = getClampedDayInMonth(year, dueMonth0, loan.dueDay);
+    const dueMonthStr = String(loan.dueMonth).padStart(2, '0');
+    const dueDayStr = String(clampedDay).padStart(2, '0');
+    const thisYearDueIso = `${year}-${dueMonthStr}-${dueDayStr}`;
+
+    if (loan.outstandingPaise <= 0) {
+      return { status: 'paid', dueDateIso: thisYearDueIso, daysLeft: 0, daysOverdue: 0 };
+    }
+
+    const paidThisYear = Boolean(
+      loan.lastPaidMonth && loan.lastPaidMonth.startsWith(`${year}-`)
+    );
+    const todayStart = new Date(year, month0, todayDay);
+
+    if (paidThisYear) {
+      const nextClamped = getClampedDayInMonth(year + 1, dueMonth0, loan.dueDay);
+      const nextDueIso = `${year + 1}-${dueMonthStr}-${String(nextClamped).padStart(2, '0')}`;
+      const nextDateObj = new Date(year + 1, dueMonth0, nextClamped);
+      const daysLeft = Math.max(
+        0,
+        Math.round((nextDateObj.getTime() - todayStart.getTime()) / (1000 * 60 * 60 * 24))
+      );
+      return { status: 'paid', dueDateIso: nextDueIso, daysLeft, daysOverdue: 0 };
+    }
+
+    const thisYearDueDate = new Date(year, dueMonth0, clampedDay);
+    const diffDays = Math.round(
+      (thisYearDueDate.getTime() - todayStart.getTime()) / (1000 * 60 * 60 * 24)
+    );
+    if (diffDays === 0) {
+      return { status: 'due_today', dueDateIso: thisYearDueIso, daysLeft: 0, daysOverdue: 0 };
+    }
+    if (diffDays < 0) {
+      return {
+        status: 'overdue',
+        dueDateIso: thisYearDueIso,
+        daysLeft: 0,
+        daysOverdue: Math.abs(diffDays),
+      };
+    }
+    return {
+      status: 'upcoming',
+      dueDateIso: thisYearDueIso,
+      daysLeft: diffDays,
+      daysOverdue: 0,
+    };
+  }
+
   const clampedTodayMonthDue = getClampedDayInMonth(year, month0, loan.dueDay);
 
   const currentDueIso = `${currentMonthKey}-${String(

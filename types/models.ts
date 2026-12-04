@@ -219,11 +219,16 @@ export type LoanType =
   | 'course'
   | 'other';
 
+export type LoanCadence = 'monthly' | 'yearly';
+
 export interface Loan {
   id: string;
   name: string;
   lender: string;
   type: LoanType;
+  cadence?: LoanCadence;
+  /** 1–12 when cadence is 'yearly' */
+  dueMonth?: number;
   principalPaise: number;
   annualInterestRate: number;
   tenureMonths: number;

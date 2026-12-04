@@ -8,6 +8,7 @@ import {
   Button,
   Card,
   Chip,
+  SegmentedControl,
   ToggleRow,
 } from '@/components';
 import {
@@ -21,7 +22,22 @@ import {
 } from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
-import { Loan, LoanType } from '@/types';
+import { Loan, LoanCadence, LoanType } from '@/types';
+
+const MONTHS_SHORT = [
+  { label: 'Jan', value: 1 },
+  { label: 'Feb', value: 2 },
+  { label: 'Mar', value: 3 },
+  { label: 'Apr', value: 4 },
+  { label: 'May', value: 5 },
+  { label: 'Jun', value: 6 },
+  { label: 'Jul', value: 7 },
+  { label: 'Aug', value: 8 },
+  { label: 'Sep', value: 9 },
+  { label: 'Oct', value: 10 },
+  { label: 'Nov', value: 11 },
+  { label: 'Dec', value: 12 },
+];
 
 interface AddLoanSheetProps {
   visible: boolean;
@@ -57,6 +73,10 @@ export function AddLoanSheet({
   const [rate, setRate] = useState('12');
   const [tenure, setTenure] = useState('12');
   const [dueDay, setDueDay] = useState('5');
+  const [cadence, setCadence] = useState<LoanCadence>('monthly');
+  const [dueMonth, setDueMonth] = useState<number>(
+    () => new Date().getMonth() + 1
+  );
   const [emisPaid, setEmisPaid] = useState('0');
   const [customEmi, setCustomEmi] = useState('');
   const [processingFee, setProcessingFee] = useState('');
@@ -73,6 +93,8 @@ export function AddLoanSheet({
       setZeroInterest(editingLoan.annualInterestRate === 0);
       setRate(String(editingLoan.annualInterestRate));
       setTenure(String(editingLoan.tenureMonths));
+      setCadence(editingLoan.cadence ?? 'monthly');
+      setDueMonth(editingLoan.dueMonth ?? new Date().getMonth() + 1);
       setDueDay(String(editingLoan.dueDay));
       setEmisPaid(String(editingLoan.emisPaid));
       setCustomEmi(String(Math.round(paiseToRupees(editingLoan.emiPaise))));
@@ -95,6 +117,8 @@ export function AddLoanSheet({
       setZeroInterest(false);
       setRate('12');
       setTenure('12');
+      setCadence('monthly');
+      setDueMonth(new Date().getMonth() + 1);
       setDueDay('5');
       setEmisPaid('0');
       setCustomEmi('');
@@ -159,6 +183,8 @@ export function AddLoanSheet({
       annualInterestRate: rateNum,
       tenureMonths: tenureNum,
       emiPaise: effectiveEmiPaise,
+      cadence,
+      dueMonth: cadence === 'yearly' ? dueMonth : undefined,
       dueDay: dueDayNum,
       startDate: editingLoan?.startDate ?? toISODateString(new Date()),
       emisPaid: paidNum,
@@ -310,6 +336,49 @@ export function AddLoanSheet({
         </View>
       </View>
 
+      <View style={{ marginTop: spacing.md }}>
+        <Text
+          style={[
+            typography.caption,
+            { color: colors.muted, marginBottom: spacing.xs },
+          ]}
+        >
+          EMI PAYMENT SCHEDULE
+        </Text>
+        <SegmentedControl<LoanCadence>
+          value={cadence}
+          onChange={setCadence}
+          options={[
+            { label: 'Monthly', value: 'monthly' },
+            { label: 'Yearly', value: 'yearly' },
+          ]}
+        />
+      </View>
+
+      {cadence === 'yearly' ? (
+        <View style={{ marginTop: spacing.sm }}>
+          <Text
+            style={[
+              typography.caption,
+              { color: colors.muted, marginBottom: spacing.xs },
+            ]}
+          >
+            DUE MONTH EVERY YEAR
+          </Text>
+          <View style={styles.chipRow}>
+            {MONTHS_SHORT.map((m) => (
+              <Chip
+                key={m.value}
+                label={m.label}
+                selected={dueMonth === m.value}
+                accentColor={colors.emis}
+                onPress={() => setDueMonth(m.value)}
+              />
+            ))}
+          </View>
+        </View>
+      ) : null}
+
       <View style={{ marginTop: spacing.sm }}>
         <ToggleRow
           title="0% / No-cost EMI"
@@ -348,7 +417,7 @@ export function AddLoanSheet({
         ) : null}
         <View style={{ flex: 1 }}>
           <Text style={[typography.caption, { color: colors.muted }]}>
-            DUE DAY (1–31)
+            {cadence === 'yearly' ? 'DUE DATE (1–31)' : 'DUE DAY / MO (1–31)'}
           </Text>
           <TextInput
             value={dueDay}
@@ -461,7 +530,11 @@ export function AddLoanSheet({
       >
         <View style={styles.previewRow}>
           <Text style={[typography.caption, { color: colors.emis }]}>
-            MONTHLY EMI
+            {cadence === 'yearly'
+              ? `YEARLY EMI • ${dueDay || 5} ${
+                  MONTHS_SHORT.find((m) => m.value === dueMonth)?.label ?? 'Jan'
+                }`
+              : `MONTHLY EMI • DAY ${dueDay || 5} EVERY MONTH`}
           </Text>
           <AmountText
             amountPaise={effectiveEmiPaise}

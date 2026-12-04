@@ -194,9 +194,15 @@ export default function HomeScreen() {
 
     const nextDue = upcomingLoans[0];
     const nextDueDateLabel = nextDue
-      ? `${nextDue.dueDay} ${now.toLocaleDateString('en-IN', {
-          month: 'short',
-        })}`
+      ? nextDue.cadence === 'yearly' && nextDue.dueMonth
+        ? new Date(
+            now.getFullYear(),
+            nextDue.dueMonth - 1,
+            nextDue.dueDay
+          ).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+        : `${nextDue.dueDay} ${now.toLocaleDateString('en-IN', {
+            month: 'short',
+          })}`
       : undefined;
 
     const emiStatus = getEmiFundingStatus({

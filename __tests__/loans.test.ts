@@ -143,5 +143,39 @@ describe('Loan EMI, amortization, due dates, DTI, and debt payoff strategies', (
     expect(prepay.monthsSaved).toBeGreaterThan(0);
     expect(prepay.interestSavedPaise).toBeGreaterThan(0);
   });
+
+  test('computes yearly loan due status across exact due month and day', () => {
+    const yearlyLoan: Loan = {
+      id: 'yearly-1',
+      name: 'Annual Tuition Loan',
+      lender: 'SBI',
+      type: 'education',
+      cadence: 'yearly',
+      dueMonth: 3, // March
+      dueDay: 15,
+      principalPaise: 2_400_000,
+      annualInterestRate: 0,
+      tenureMonths: 24,
+      emiPaise: 1_200_000,
+      startDate: '2026-01-01',
+      emisPaid: 0,
+      outstandingPaise: 2_400_000,
+    };
+
+    const janStatus = getLoanDueStatus(yearlyLoan, new Date('2026-01-15T09:00:00'));
+    expect(janStatus.status).toBe('upcoming');
+    expect(janStatus.dueDateIso).toBe('2026-03-15');
+    expect(janStatus.daysLeft).toBe(59);
+
+    const dueTodayStatus = getLoanDueStatus(yearlyLoan, new Date('2026-03-15T09:00:00'));
+    expect(dueTodayStatus.status).toBe('due_today');
+
+    const paidStatus = getLoanDueStatus(
+      { ...yearlyLoan, lastPaidMonth: '2026-03' },
+      new Date('2026-03-15T09:00:00')
+    );
+    expect(paidStatus.status).toBe('paid');
+    expect(paidStatus.dueDateIso).toBe('2027-03-15');
+  });
 });
 

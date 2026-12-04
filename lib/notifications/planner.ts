@@ -68,6 +68,9 @@ export function buildScheduledReminderPlan(params: {
 
       for (const loan of loans) {
         if (loan.outstandingPaise <= 0) continue;
+        if (loan.cadence === 'yearly' && loan.dueMonth) {
+          continue;
+        }
         const clampedDay = getClampedDayInMonth(y, m, loan.dueDay);
 
         const threeDaysBefore = new Date(y, m, clampedDay - 3, 9, 30, 0);
@@ -134,6 +137,54 @@ export function buildScheduledReminderPlan(params: {
             title: `SIP reminder: ${h.name}`,
             body: `Scheduled monthly SIP day (${sipDay}). Review your allocation in Portfolio.`,
             route: '/trading',
+          });
+        }
+      }
+    }
+
+    // Yearly loan/EMI schedules (checks this year and next year on exact dueMonth & dueDay)
+    const yearlyHorizonMs =
+      now.getTime() + Math.max(windowDays, 366) * 24 * 60 * 60 * 1000;
+    for (const loan of loans) {
+      if (
+        loan.outstandingPaise <= 0 ||
+        loan.cadence !== 'yearly' ||
+        !loan.dueMonth ||
+        loan.dueMonth < 1 ||
+        loan.dueMonth > 12
+      ) {
+        continue;
+      }
+      const dueMonth0 = loan.dueMonth - 1;
+      for (let yearOffset = 0; yearOffset <= 1; yearOffset++) {
+        const y = now.getFullYear() + yearOffset;
+        const clampedDay = getClampedDayInMonth(y, dueMonth0, loan.dueDay);
+
+        const threeDaysBefore = new Date(y, dueMonth0, clampedDay - 3, 9, 30, 0);
+        if (
+          threeDaysBefore.getTime() > now.getTime() &&
+          threeDaysBefore.getTime() <= yearlyHorizonMs
+        ) {
+          items.push({
+            id: `loan-yearly-pre-${loan.id}-${y}`,
+            triggerDate: threeDaysBefore,
+            title: `Yearly EMI due in 3 days: ${loan.name}`,
+            body: `${formatCurrency(loan.emiPaise)} due on ${clampedDay}/${loan.dueMonth}. Keep your EMI bucket ready.`,
+            route: `/loan/${loan.id}`,
+          });
+        }
+
+        const dueDayMorning = new Date(y, dueMonth0, clampedDay, 9, 0, 0);
+        if (
+          dueDayMorning.getTime() > now.getTime() &&
+          dueDayMorning.getTime() <= yearlyHorizonMs
+        ) {
+          items.push({
+            id: `loan-yearly-due-${loan.id}-${y}`,
+            triggerDate: dueDayMorning,
+            title: `Yearly EMI due today: ${loan.name}`,
+            body: `Mark ${formatCurrency(loan.emiPaise)} paid in 1 tap once debited.`,
+            route: `/loan/${loan.id}`,
           });
         }
       }

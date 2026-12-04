@@ -46,6 +46,7 @@ import {
 
 export interface OnboardingDraft {
   userName: string;
+  cashOnHandPaise: number;
   monthlyIncomePaise: number;
   incomeType: IncomeType;
   streams: IncomeStream[];
@@ -204,6 +205,7 @@ interface FinanceStoreState {
 
 const initialDraft: OnboardingDraft = {
   userName: '',
+  cashOnHandPaise: 0,
   monthlyIncomePaise: 1_500_000,
   incomeType: 'fixed',
   streams: [],
@@ -305,6 +307,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     set({
       onboardingDraft: {
         userName: settings.userName,
+        cashOnHandPaise: 0,
         monthlyIncomePaise: settings.defaultMonthlyIncomePaise || 1_500_000,
         incomeType: settings.incomeType,
         streams: incomeStreams,
@@ -413,21 +416,42 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         }
       }
 
-      let nextIncomes = incomes;
+      let nextIncomes = [...incomes];
+      const fixedTotalPaise = nonZeroFixed.reduce(
+        (sum, f) => sum + f.amountPaise,
+        0
+      );
+      const emiTotalPaise = nextLoans.reduce(
+        (sum, l) => sum + l.emiPaise,
+        0
+      );
+
+      if (onboardingDraft.cashOnHandPaise > 0) {
+        const cashEntry: IncomeEntry = {
+          id: `inc-cash-${Date.now()}`,
+          amountPaise: onboardingDraft.cashOnHandPaise,
+          source: 'other',
+          isStable: false,
+          date: today,
+          note: 'Starting money on hand',
+          splitSnapshot: calculateSmartSplit({
+            amountPaise: onboardingDraft.cashOnHandPaise,
+            ratio: onboardingDraft.splitRatio,
+            emisDueRemainingPaise: emiTotalPaise,
+            needsTargetRemainingPaise: fixedTotalPaise,
+          }),
+          createdAt: new Date().toISOString(),
+        };
+        await repo.addIncome(cashEntry);
+        nextIncomes = [cashEntry, ...nextIncomes];
+      }
+
       if (
         onboardingDraft.recordInitialIncome &&
         onboardingDraft.monthlyIncomePaise > 0
       ) {
-        const fixedTotalPaise = nonZeroFixed.reduce(
-          (sum, f) => sum + f.amountPaise,
-          0
-        );
-        const emiTotalPaise = nextLoans.reduce(
-          (sum, l) => sum + l.emiPaise,
-          0
-        );
         const entry: IncomeEntry = {
-          id: `inc-${Date.now()}`,
+          id: `inc-${Date.now() + 1}`,
           amountPaise: onboardingDraft.monthlyIncomePaise,
           source: onboardingDraft.incomeType === 'fixed' ? 'salary' : 'freelance',
           isStable: onboardingDraft.incomeType === 'fixed',
@@ -442,7 +466,7 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           createdAt: new Date().toISOString(),
         };
         await repo.addIncome(entry);
-        nextIncomes = [entry, ...incomes];
+        nextIncomes = [entry, ...nextIncomes];
       }
 
       set({

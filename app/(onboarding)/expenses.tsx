@@ -13,9 +13,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AmountText, Button, Card, Chip, IconBadge } from '@/components';
+import { AmountText, Button, Card, Chip, IconBadge, SegmentedControl } from '@/components';
 import { OnboardingHeader } from '@/features/onboarding/OnboardingHeader';
-import { calculateNeedsPercentage } from '@/lib/calculations';
+import {
+  calculateNeedsPercentage,
+  formatLoanScheduleLabel,
+} from '@/lib/calculations';
 import {
   formatCurrency,
   formatIndianIntegerString,
@@ -25,7 +28,22 @@ import {
 } from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
-import { FixedExpenseItem, Loan, LoanType } from '@/types';
+import { FixedExpenseItem, Loan, LoanCadence, LoanType } from '@/types';
+
+const MONTHS_SHORT = [
+  { label: 'Jan', value: 1 },
+  { label: 'Feb', value: 2 },
+  { label: 'Mar', value: 3 },
+  { label: 'Apr', value: 4 },
+  { label: 'May', value: 5 },
+  { label: 'Jun', value: 6 },
+  { label: 'Jul', value: 7 },
+  { label: 'Aug', value: 8 },
+  { label: 'Sep', value: 9 },
+  { label: 'Oct', value: 10 },
+  { label: 'Nov', value: 11 },
+  { label: 'Dec', value: 12 },
+];
 
 const LOAN_TYPE_CHIPS: { label: string; value: LoanType }[] = [
   { label: 'Home Loan', value: 'home' },
@@ -49,6 +67,10 @@ export default function OnboardingExpensesScreen() {
 
   const [loans, setLoans] = useState<Loan[]>(draft.onboardingLoans);
   const [loanType, setLoanType] = useState<LoanType>('home');
+  const [loanCadence, setLoanCadence] = useState<LoanCadence>('monthly');
+  const [loanDueMonth, setLoanDueMonth] = useState<number>(
+    () => new Date().getMonth() + 1
+  );
   const [loanName, setLoanName] = useState('');
   const [loanEmi, setLoanEmi] = useState('');
   const [loanDueDay, setLoanDueDay] = useState('5');
@@ -126,14 +148,18 @@ export default function OnboardingExpensesScreen() {
       name: loanName.trim() || defaultTitle,
       lender: 'Bank / Lender',
       type: loanType,
-      principalPaise: emiPaise * 12,
+      cadence: loanCadence,
+      dueMonth: loanCadence === 'yearly' ? loanDueMonth : undefined,
+      principalPaise:
+        loanCadence === 'yearly' ? emiPaise : emiPaise * 12,
       annualInterestRate: loanType === 'credit_card' ? 0 : 10,
       tenureMonths: 12,
       emiPaise,
       dueDay: dueNum,
       startDate: toISODateString(new Date()),
       emisPaid: 0,
-      outstandingPaise: emiPaise * 12,
+      outstandingPaise:
+        loanCadence === 'yearly' ? emiPaise : emiPaise * 12,
     };
 
     setLoans((prev) => [...prev, newLoan]);
@@ -319,7 +345,9 @@ export default function OnboardingExpensesScreen() {
                     {l.name}
                   </Text>
                   <Text style={[typography.caption, { color: colors.muted }]}>
-                    {formatCurrency(l.emiPaise)}/mo • Due day {l.dueDay}
+                    {formatCurrency(l.emiPaise)}
+                    {l.cadence === 'yearly' ? '/yr' : '/mo'} •{' '}
+                    {formatLoanScheduleLabel(l)}
                   </Text>
                 </View>
                 <Pressable
@@ -352,6 +380,31 @@ export default function OnboardingExpensesScreen() {
               ))}
             </View>
 
+            <View style={{ marginBottom: spacing.sm }}>
+              <SegmentedControl<LoanCadence>
+                value={loanCadence}
+                onChange={setLoanCadence}
+                options={[
+                  { label: 'Monthly EMI', value: 'monthly' },
+                  { label: 'Yearly EMI', value: 'yearly' },
+                ]}
+              />
+            </View>
+
+            {loanCadence === 'yearly' ? (
+              <View style={[styles.chipRow, { marginBottom: spacing.sm }]}>
+                {MONTHS_SHORT.map((m) => (
+                  <Chip
+                    key={m.value}
+                    label={m.label}
+                    selected={loanDueMonth === m.value}
+                    accentColor={colors.emis}
+                    onPress={() => setLoanDueMonth(m.value)}
+                  />
+                ))}
+              </View>
+            ) : null}
+
             <View style={styles.customRow}>
               <TextInput
                 value={loanName}
@@ -374,7 +427,7 @@ export default function OnboardingExpensesScreen() {
                 value={loanEmi}
                 onChangeText={(t) => setLoanEmi(t.replace(/[^0-9]/g, ''))}
                 keyboardType="number-pad"
-                placeholder="₹ EMI"
+                placeholder={loanCadence === 'yearly' ? '₹/yr' : '₹/mo'}
                 placeholderTextColor={colors.muted}
                 accessibilityLabel="Monthly EMI amount"
                 style={[

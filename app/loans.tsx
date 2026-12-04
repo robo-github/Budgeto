@@ -130,6 +130,13 @@ export default function LoansScreen() {
     const dueByDay = new Map<number, typeof loans>();
 
     for (const loan of activeLoans) {
+      if (
+        loan.cadence === 'yearly' &&
+        loan.dueMonth &&
+        loan.dueMonth !== month0 + 1
+      ) {
+        continue;
+      }
       const day = getClampedDayInMonth(year, month0, loan.dueDay);
       const list = dueByDay.get(day) ?? [];
       list.push(loan);

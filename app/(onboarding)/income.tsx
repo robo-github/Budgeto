@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { Plus, Trash2 } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -30,6 +30,7 @@ import { useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import { IncomeStream, IncomeStreamType, IncomeType } from '@/types';
 
+const QUICK_CASH_ON_HAND = [2_000, 5_000, 10_000, 25_000];
 const QUICK_INCOMES = [15_000, 30_000, 50_000, 100_000];
 const EXTRA_STREAM_TYPES: { label: string; value: IncomeStreamType }[] = [
   { label: 'Salary', value: 'salary' },
@@ -48,6 +49,10 @@ export default function OnboardingIncomeScreen() {
   const authUser = useAuthStore((s) => s.user);
 
   const [name, setName] = useState(draft.userName || authUser?.name || '');
+  const [cashDigits, setCashDigits] = useState(() => {
+    const cashRupees = Math.round(paiseToRupees(draft.cashOnHandPaise ?? 0));
+    return cashRupees > 0 ? String(cashRupees) : '';
+  });
   const [rawDigits, setRawDigits] = useState(() => {
     const rupees = Math.round(paiseToRupees(draft.monthlyIncomePaise));
     return rupees > 0 ? String(rupees) : '';
@@ -59,8 +64,16 @@ export default function OnboardingIncomeScreen() {
   const [extraName, setExtraName] = useState('');
   const [extraType, setExtraType] = useState<IncomeStreamType>('freelance');
   const [extraAmount, setExtraAmount] = useState('');
+  const [extraError, setExtraError] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+
+  const formattedCash = useMemo(() => {
+    if (!cashDigits) return '';
+    const [whole = '0', dec] = cashDigits.split('.');
+    const grouped = formatIndianIntegerString(whole || '0');
+    return cashDigits.includes('.') ? `${grouped}.${dec ?? ''}` : grouped;
+  }, [cashDigits]);
 
   const formattedAmount = useMemo(() => {
     if (!rawDigits) return '';
@@ -68,6 +81,15 @@ export default function OnboardingIncomeScreen() {
     const grouped = formatIndianIntegerString(whole || '0');
     return rawDigits.includes('.') ? `${grouped}.${dec ?? ''}` : grouped;
   }, [rawDigits]);
+
+  const handleCashChange = (text: string) => {
+    const cleaned = text.replace(/[^0-9.]/g, '');
+    const parts = cleaned.split('.');
+    const whole = (parts[0] ?? '').slice(0, 9);
+    const next =
+      parts.length > 1 ? `${whole}.${(parts[1] ?? '').slice(0, 2)}` : whole;
+    setCashDigits(next);
+  };
 
   const handleAmountChange = (text: string) => {
     const cleaned = text.replace(/[^0-9.]/g, '');
@@ -81,9 +103,15 @@ export default function OnboardingIncomeScreen() {
 
   const handleAddStream = () => {
     const trimmed = extraName.trim();
-    if (!trimmed) return;
-    const amtPaise =
-      parseRupeeInputToPaise(extraAmount, { allowZero: true }) ?? 0;
+    const amtPaise = parseRupeeInputToPaise(extraAmount);
+    if (!trimmed) {
+      setExtraError('Enter a source name (e.g. Client / Project)');
+      return;
+    }
+    if (amtPaise === null || amtPaise <= 0) {
+      setExtraError(`Enter monthly ₹ amount for "${trimmed}"`);
+      return;
+    }
 
     const newStream: IncomeStream = {
       id: `onb-stream-${Date.now()}`,
@@ -97,16 +125,46 @@ export default function OnboardingIncomeScreen() {
     setStreams((prev) => [...prev, newStream]);
     setExtraName('');
     setExtraAmount('');
+    setExtraError(null);
   };
 
   const handleContinue = () => {
+    const cashPaise =
+      parseRupeeInputToPaise(cashDigits, { allowZero: true }) ?? 0;
     const primaryPaise = parseRupeeInputToPaise(rawDigits);
     if (primaryPaise === null) {
       setError('Please enter a positive monthly income');
       return;
     }
 
-    const extraSumPaise = streams.reduce(
+    let finalStreams = streams;
+    const pendingName = extraName.trim();
+    const pendingAmtRaw = extraAmount.trim();
+    if (pendingName || pendingAmtRaw) {
+      const pendingAmtPaise = parseRupeeInputToPaise(pendingAmtRaw);
+      if (!pendingName || pendingAmtPaise === null || pendingAmtPaise <= 0) {
+        setExtraError(
+          !pendingName
+            ? 'Enter name for your extra source or clear its amount'
+            : `Enter ₹ amount for "${pendingName}"`
+        );
+        return;
+      }
+      finalStreams = [
+        ...streams,
+        {
+          id: `onb-stream-${Date.now()}`,
+          name: pendingName,
+          type: extraType,
+          defaultAmountPaise: pendingAmtPaise,
+          creditDayOfMonth:
+            extraType === 'salary' || extraType === 'rental' ? 1 : undefined,
+          active: true,
+        },
+      ];
+    }
+
+    const extraSumPaise = finalStreams.reduce(
       (sum, s) => sum + s.defaultAmountPaise,
       0
     );
@@ -121,9 +179,9 @@ export default function OnboardingIncomeScreen() {
     };
 
     const combinedStreams =
-      streams.some((s) => s.id === 'stream-primary')
-        ? streams.map((s) => (s.id === 'stream-primary' ? primaryStream : s))
-        : [primaryStream, ...streams];
+      finalStreams.some((s) => s.id === 'stream-primary')
+        ? finalStreams.map((s) => (s.id === 'stream-primary' ? primaryStream : s))
+        : [primaryStream, ...finalStreams];
 
     const resolvedName = name.trim() || authUser?.name?.trim() || '';
     if (!resolvedName) {
@@ -133,6 +191,7 @@ export default function OnboardingIncomeScreen() {
 
     updateDraft({
       userName: resolvedName,
+      cashOnHandPaise: cashPaise,
       monthlyIncomePaise: primaryPaise + extraSumPaise,
       incomeType,
       streams: combinedStreams,
@@ -163,7 +222,7 @@ export default function OnboardingIncomeScreen() {
         >
           <View>
             <Text style={[typography.title, { color: colors.text }]}>
-              Your income & profile
+              Money & monthly income
             </Text>
             <Text
               style={[
@@ -171,10 +230,61 @@ export default function OnboardingIncomeScreen() {
                 { color: colors.muted, marginTop: spacing.xs },
               ]}
             >
-              Tell us how you earn so Budgeto only shows tools relevant to you.
+              Start with the money you currently have on hand, plus your regular
+              monthly income.
             </Text>
 
             <Card style={{ marginTop: spacing.lg }}>
+              <Text style={[typography.caption, { color: colors.muted }]}>
+                MONEY WE HAVE ON HAND RIGHT NOW (OPTIONAL)
+              </Text>
+              <View
+                style={[
+                  styles.amountInputRow,
+                  {
+                    marginTop: spacing.sm,
+                    borderBottomWidth: 1.5,
+                    borderBottomColor: colors.border,
+                    paddingBottom: spacing.xs,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    typography.title,
+                    { color: colors.periwinkle, marginRight: 6 },
+                  ]}
+                >
+                  ₹
+                </Text>
+                <TextInput
+                  value={formattedCash}
+                  onChangeText={handleCashChange}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  placeholderTextColor={colors.muted}
+                  accessibilityLabel="Money on hand in rupees"
+                  style={[
+                    typography.title,
+                    tabularNums,
+                    styles.amountInput,
+                    { color: colors.text },
+                  ]}
+                />
+              </View>
+              <View style={[styles.quickRow, { marginTop: spacing.sm }]}>
+                {QUICK_CASH_ON_HAND.map((amt) => (
+                  <Chip
+                    key={amt}
+                    label={`₹${formatIndianIntegerString(String(amt))}`}
+                    selected={cashDigits === String(amt)}
+                    onPress={() => setCashDigits(String(amt))}
+                  />
+                ))}
+              </View>
+            </Card>
+
+            <Card style={{ marginTop: spacing.md }}>
               <Text style={[typography.caption, { color: colors.muted }]}>
                 PRIMARY MONTHLY INCOME
               </Text>
@@ -323,16 +433,40 @@ export default function OnboardingIncomeScreen() {
                     key={t.value}
                     label={t.label}
                     selected={extraType === t.value}
-                    onPress={() => setExtraType(t.value)}
+                    onPress={() => {
+                      setExtraType(t.value);
+                      setExtraError(null);
+                    }}
                   />
                 ))}
               </View>
 
+              <Text
+                style={[
+                  typography.caption,
+                  { color: colors.primary, marginBottom: spacing.xs },
+                ]}
+              >
+                {`${
+                  EXTRA_STREAM_TYPES.find((t) => t.value === extraType)?.label ??
+                  'Extra'
+                } details — enter name & ₹/mo amount`}
+              </Text>
+
               <View style={styles.customRow}>
                 <TextInput
                   value={extraName}
-                  onChangeText={setExtraName}
-                  placeholder="Source name"
+                  onChangeText={(t) => {
+                    setExtraName(t);
+                    setExtraError(null);
+                  }}
+                  placeholder={
+                    extraType === 'freelance'
+                      ? 'e.g. Client / Design'
+                      : extraType === 'rental'
+                        ? 'e.g. Flat / Shop rent'
+                        : 'Source name'
+                  }
                   placeholderTextColor={colors.muted}
                   accessibilityLabel="Extra income stream name"
                   style={[
@@ -348,7 +482,10 @@ export default function OnboardingIncomeScreen() {
                 />
                 <TextInput
                   value={extraAmount}
-                  onChangeText={(t) => setExtraAmount(t.replace(/[^0-9]/g, ''))}
+                  onChangeText={(t) => {
+                    setExtraAmount(t.replace(/[^0-9]/g, ''));
+                    setExtraError(null);
+                  }}
                   keyboardType="number-pad"
                   placeholder="₹/mo"
                   placeholderTextColor={colors.muted}
@@ -382,6 +519,17 @@ export default function OnboardingIncomeScreen() {
                   <Plus size={20} color={colors.primary} />
                 </Pressable>
               </View>
+
+              {extraError ? (
+                <Text
+                  style={[
+                    typography.caption,
+                    { color: colors.danger, marginTop: spacing.xs },
+                  ]}
+                >
+                  {extraError}
+                </Text>
+              ) : null}
             </Card>
 
             <Card style={{ marginTop: spacing.md }}>
