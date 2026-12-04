@@ -245,6 +245,16 @@ function RootNavigator() {
           }}
         />
         <Stack.Screen
+          name="setting/[section]"
+          options={{
+            headerShown: true,
+            title: 'Settings',
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.text,
+            headerShadowVisible: false,
+          }}
+        />
+        <Stack.Screen
           name="bucket/[id]"
           options={{
             headerShown: true,

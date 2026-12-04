@@ -1,245 +1,220 @@
-import * as LocalAuthentication from 'expo-local-authentication';
-import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import { Href, useRouter } from 'expo-router';
 import {
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+  Bell,
+  ChevronRight,
+  Cloud,
+  Database,
+  Palette,
+  PieChart,
+  Repeat,
+  ShieldCheck,
+  User,
+} from 'lucide-react-native';
+import React from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import {
-  Button,
-  Card,
-  Chip,
-  ConfirmDialog,
-  LuxuryCanvas,
-  SegmentedControl,
-  Slider,
-  Snackbar,
-  ToggleRow,
-} from '@/components';
-import { ManageStreamsSheet } from '@/features/income';
-import { rebalanceCustomRatio } from '@/lib/calculations';
-import { BUDGET_PRESETS } from '@/lib/constants';
-import {
-  exportJsonBackup,
-  pickAndValidateJsonBackup,
-} from '@/lib/export/backup';
-import {
-  formatIndianIntegerString,
-  paiseToRupees,
-  parseRupeeInputToPaise,
-} from '@/lib/formatters';
-import {
-  requestNotificationPermissions,
-  syncRollingNotifications,
-} from '@/lib/notifications';
-import { getLocalFinanceRepository } from '@/repositories';
+import { Card, LuxuryCanvas } from '@/components';
+import { formatCurrency } from '@/lib/formatters';
 import { useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
-import {
-  IncomeType,
-  NotificationSettings,
-  SplitRatio,
-  ThemeMode,
-} from '@/types';
 
-export default function SettingsScreen() {
+import type { SettingsSectionId } from './setting/[section]';
+
+interface SettingsMenuItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  icon: React.ReactNode;
+  tintColor: string;
+  onPress: () => void;
+}
+
+export default function SettingsMenuScreen() {
   const router = useRouter();
-  const { colors, typography, tabularNums, spacing, radii } = useAppTheme();
+  const { colors, typography, spacing, radii } = useAppTheme();
 
   const settings = useFinanceStore((s) => s.settings);
+  const incomeStreams = useFinanceStore((s) => s.incomeStreams);
+  const loans = useFinanceStore((s) => s.loans);
   const cloudUser = useAuthStore((s) => s.user);
   const cloudToken = useAuthStore((s) => s.token);
   const lastSyncedAt = useAuthStore((s) => s.lastSyncedAt);
-  const incomeStreams = useFinanceStore((s) => s.incomeStreams);
-  const loans = useFinanceStore((s) => s.loans);
-  const holdings = useFinanceStore((s) => s.holdings);
-  const updateSettings = useFinanceStore((s) => s.updateSettings);
-  const toggleDemoData = useFinanceStore((s) => s.toggleDemoData);
-  const importSnapshotData = useFinanceStore((s) => s.importSnapshotData);
-  const resetOnboardingDraftFromSettings = useFinanceStore(
-    (s) => s.resetOnboardingDraftFromSettings
+
+  const openSection = (section: SettingsSectionId) => {
+    void Haptics.selectionAsync();
+    router.push(`/setting/${section}` as Href);
+  };
+
+  const activeNotifCount = [
+    settings.notifications.billReminder,
+    settings.notifications.dailyReminder,
+    settings.notifications.weeklySummary,
+  ].filter(Boolean).length;
+
+  const accountItems: SettingsMenuItem[] = [
+    {
+      id: 'cloud-auth',
+      title: 'Budgeto Cloud & Google Sync',
+      subtitle:
+        cloudToken && cloudUser
+          ? `Signed in as ${cloudUser.name}${
+              lastSyncedAt ? ` • Synced ${lastSyncedAt.slice(0, 10)}` : ''
+            }`
+          : 'Sign in with Google or Email to sync snapshots',
+      icon: <Cloud size={18} color={colors.periwinkle} />,
+      tintColor: colors.primarySoft,
+      onPress: () => {
+        void Haptics.selectionAsync();
+        router.push('/account');
+      },
+    },
+  ];
+
+  const moneyItems: SettingsMenuItem[] = [
+    {
+      id: 'profile',
+      title: 'Profile & Income',
+      subtitle: `${settings.userName || 'Anand'} • ${formatCurrency(
+        settings.defaultMonthlyIncomePaise
+      )}/mo`,
+      icon: <User size={18} color={colors.primary} />,
+      tintColor: colors.primarySoft,
+      onPress: () => openSection('profile'),
+    },
+    {
+      id: 'budget-split',
+      title: 'Budget Split Ratio',
+      subtitle: `${settings.splitRatio.needs}% Needs • ${settings.splitRatio.wants}% Wants • ${settings.splitRatio.savings}% Savings`,
+      icon: <PieChart size={18} color={colors.savings} />,
+      tintColor: colors.successSoft,
+      onPress: () => openSection('budget-split'),
+    },
+    {
+      id: 'income-loans',
+      title: 'Income & Loans',
+      subtitle: `${incomeStreams.length} stream${
+        incomeStreams.length === 1 ? '' : 's'
+      } • ${loans.length} loan${loans.length === 1 ? '' : 's'}`,
+      icon: <Repeat size={18} color={colors.emis} />,
+      tintColor: colors.warningSoft,
+      onPress: () => openSection('income-loans'),
+    },
+  ];
+
+  const preferencesItems: SettingsMenuItem[] = [
+    {
+      id: 'notifications',
+      title: 'Notifications & Reminders',
+      subtitle:
+        activeNotifCount > 0
+          ? `${activeNotifCount} local reminder${
+              activeNotifCount === 1 ? '' : 's'
+            } enabled`
+          : 'All reminders paused',
+      icon: <Bell size={18} color={colors.warning} />,
+      tintColor: colors.warningSoft,
+      onPress: () => openSection('notifications'),
+    },
+    {
+      id: 'privacy',
+      title: 'Privacy & Security',
+      subtitle: settings.biometricLockEnabled
+        ? 'App Lock enabled (Biometrics / PIN)'
+        : 'Offline SQLite storage • App Lock off',
+      icon: <ShieldCheck size={18} color={colors.success} />,
+      tintColor: colors.successSoft,
+      onPress: () => openSection('privacy'),
+    },
+    {
+      id: 'appearance',
+      title: 'Appearance',
+      subtitle: `${
+        settings.themeMode.charAt(0).toUpperCase() + settings.themeMode.slice(1)
+      } theme • ₹ INR`,
+      icon: <Palette size={18} color={colors.wants} />,
+      tintColor: colors.primarySoft,
+      onPress: () => openSection('appearance'),
+    },
+  ];
+
+  const dataItems: SettingsMenuItem[] = [
+    {
+      id: 'backup',
+      title: 'Backup, Demo & Reset',
+      subtitle: settings.demoDataEnabled
+        ? 'Demo mode active • Export JSON or reset device data'
+        : 'Export JSON backup, restore file, or reset local data',
+      icon: <Database size={18} color={colors.danger} />,
+      tintColor: colors.dangerSoft,
+      onPress: () => openSection('backup'),
+    },
+  ];
+
+  const renderGroup = (heading: string, items: SettingsMenuItem[]) => (
+    <View style={{ gap: spacing.xs }}>
+      <Text
+        style={[
+          typography.caption,
+          {
+            color: colors.muted,
+            letterSpacing: 0.7,
+            textTransform: 'uppercase',
+            marginLeft: spacing.xs,
+          },
+        ]}
+      >
+        {heading}
+      </Text>
+      <Card glass padded={false} style={{ overflow: 'hidden' }}>
+        {items.map((item, idx) => (
+          <Pressable
+            key={item.id}
+            onPress={item.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={item.title}
+            style={({ pressed }) => [
+              styles.row,
+              {
+                paddingHorizontal: spacing.lg,
+                paddingVertical: spacing.md,
+                borderTopWidth: idx === 0 ? 0 : StyleSheet.hairlineWidth,
+                borderTopColor: colors.border,
+                backgroundColor: pressed
+                  ? colors.surfaceElevated
+                  : 'transparent',
+                borderRadius: idx === 0 || idx === items.length - 1 ? radii.card : 0,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.iconBox,
+                { backgroundColor: item.tintColor },
+              ]}
+            >
+              {item.icon}
+            </View>
+            <View style={{ flex: 1, marginLeft: spacing.md, marginRight: spacing.sm }}>
+              <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                {item.title}
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[
+                  typography.caption,
+                  { color: colors.muted, marginTop: 2 },
+                ]}
+              >
+                {item.subtitle}
+              </Text>
+            </View>
+            <ChevronRight size={18} color={colors.muted} />
+          </Pressable>
+        ))}
+      </Card>
+    </View>
   );
-  const resetAllData = useFinanceStore((s) => s.resetAllData);
-  const isBusy = useFinanceStore((s) => s.isBusy);
-
-  const [nameInput, setNameInput] = useState(settings.userName);
-  const [incomeInput, setIncomeInput] = useState(() =>
-    String(Math.round(paiseToRupees(settings.defaultMonthlyIncomePaise)))
-  );
-  const [ratioDraft, setRatioDraft] = useState<SplitRatio>(settings.splitRatio);
-  const [streamsSheetOpen, setStreamsSheetOpen] = useState(false);
-  const [backupBusy, setBackupBusy] = useState(false);
-  const [resetStep, setResetStep] = useState<0 | 1 | 2>(0);
-  const [toast, setToast] = useState<string | null>(null);
-
-  const formattedIncome = useMemo(() => {
-    if (!incomeInput) return '';
-    const [whole = '0', dec] = incomeInput.split('.');
-    const grouped = formatIndianIntegerString(whole || '0');
-    return incomeInput.includes('.') ? `${grouped}.${dec ?? ''}` : grouped;
-  }, [incomeInput]);
-
-  const ratioChanged =
-    ratioDraft.needs !== settings.splitRatio.needs ||
-    ratioDraft.wants !== settings.splitRatio.wants ||
-    ratioDraft.savings !== settings.splitRatio.savings;
-
-  const handleSaveProfileAndIncome = async () => {
-    const parsedIncome = parseRupeeInputToPaise(incomeInput);
-    if (parsedIncome === null) {
-      setToast('Please enter a valid positive income');
-      return;
-    }
-    await updateSettings({
-      userName: nameInput.trim() || 'Anand',
-      defaultMonthlyIncomePaise: parsedIncome,
-    });
-    setToast('Profile and default income updated');
-  };
-
-  const handleSaveRatio = async () => {
-    await updateSettings({ splitRatio: ratioDraft });
-    setToast('Budget ratio updated for future income entries');
-  };
-
-  const handleThemeChange = async (mode: ThemeMode) => {
-    await updateSettings({ themeMode: mode });
-    setToast(`Theme set to ${mode}`);
-  };
-
-  const handleIncomeTypeChange = async (incomeType: IncomeType) => {
-    await updateSettings({ incomeType });
-    setToast('Income type updated');
-  };
-
-  const handleDemoToggle = async (enabled: boolean) => {
-    await toggleDemoData(enabled);
-    const updated = useFinanceStore.getState().settings;
-    setNameInput(updated.userName);
-    setIncomeInput(
-      String(Math.round(paiseToRupees(updated.defaultMonthlyIncomePaise)))
-    );
-    setRatioDraft(updated.splitRatio);
-    setToast(
-      enabled
-        ? 'Loaded ₹15,000 sample demo data'
-        : 'Cleared sample demo data'
-    );
-  };
-
-  const handleReplayOnboarding = () => {
-    resetOnboardingDraftFromSettings();
-    router.push('/(onboarding)/income');
-  };
-
-  const handleFinalReset = async () => {
-    setResetStep(0);
-    await resetAllData();
-    router.replace('/(onboarding)/welcome');
-  };
-
-  const handleToggleNotification = async (
-    key: keyof NotificationSettings,
-    nextVal: boolean
-  ) => {
-    if (nextVal && Platform.OS !== 'web') {
-      const granted = await requestNotificationPermissions();
-      if (!granted) {
-        setToast('Enable notification permissions in system settings');
-        return;
-      }
-    }
-    const nextNotifs: NotificationSettings = {
-      ...settings.notifications,
-      [key]: nextVal,
-    };
-    await updateSettings({ notifications: nextNotifs });
-    const count = await syncRollingNotifications({
-      settings: { ...settings, notifications: nextNotifs },
-      loans,
-      incomeStreams,
-      holdings,
-      requestPermissionIfNeeded: nextVal,
-    });
-    setToast(
-      nextVal
-        ? count > 0
-          ? `Reminder enabled (${count} scheduled)`
-          : 'Reminder preference saved'
-        : 'Reminder disabled'
-    );
-  };
-
-  const handleToggleBiometric = async (enabled: boolean) => {
-    if (Platform.OS === 'web') {
-      await updateSettings({ biometricLockEnabled: enabled });
-      setToast('Biometric lock preference saved (applies on mobile devices)');
-      return;
-    }
-    if (enabled) {
-      const hasHardware = await LocalAuthentication.hasHardwareAsync();
-      const enrolled = await LocalAuthentication.isEnrolledAsync();
-      if (!hasHardware || !enrolled) {
-        setToast('No FaceID, Fingerprint, or device PIN enrolled on this device');
-        return;
-      }
-      const verify = await LocalAuthentication.authenticateAsync({
-        promptMessage: 'Verify identity to enable App Lock',
-        disableDeviceFallback: false,
-      });
-      if (!verify.success) {
-        setToast('Verification cancelled');
-        return;
-      }
-    }
-    await updateSettings({ biometricLockEnabled: enabled });
-    setToast(enabled ? 'Biometric app lock enabled' : 'App lock disabled');
-  };
-
-  const handleExportBackup = async () => {
-    setBackupBusy(true);
-    try {
-      const repo = await getLocalFinanceRepository();
-      const snapshot = await repo.loadSnapshot();
-      const ok = await exportJsonBackup(snapshot);
-      setToast(ok ? 'JSON backup exported' : 'Backup prepared');
-    } catch {
-      setToast('Could not export JSON backup');
-    } finally {
-      setBackupBusy(false);
-    }
-  };
-
-  const handleRestoreBackup = async () => {
-    setBackupBusy(true);
-    try {
-      const picked = await pickAndValidateJsonBackup();
-      if ('canceled' in picked) {
-        return;
-      }
-      if (!picked.ok) {
-        setToast(picked.error);
-        return;
-      }
-      await importSnapshotData(picked.snapshot);
-      const updated = useFinanceStore.getState().settings;
-      setNameInput(updated.userName);
-      setIncomeInput(
-        String(Math.round(paiseToRupees(updated.defaultMonthlyIncomePaise)))
-      );
-      setRatioDraft(updated.splitRatio);
-      setToast('Backup restored successfully');
-    } catch {
-      setToast('Failed to restore backup file');
-    } finally {
-      setBackupBusy(false);
-    }
-  };
 
   return (
     <LuxuryCanvas>
@@ -250,408 +225,11 @@ export default function SettingsScreen() {
           gap: spacing.lg,
           paddingBottom: spacing.xxxl,
         }}
-        keyboardShouldPersistTaps="handled"
       >
-        {/* Cloud Account & Google Sync */}
-        <Card glass>
-          <Text style={[typography.heading, { color: colors.text }]}>
-            Budgeto Cloud & Google Sync
-          </Text>
-          <Text
-            style={[
-              typography.caption,
-              { color: colors.muted, marginTop: 4, marginBottom: spacing.md },
-            ]}
-          >
-            {cloudToken && cloudUser
-              ? `Signed in as ${cloudUser.name} (${cloudUser.email})${
-                  lastSyncedAt ? ` • Last synced ${lastSyncedAt.slice(0, 10)}` : ''
-                }`
-              : 'Sign in with Google or Email to sync your encrypted snapshot to MongoDB Atlas across devices.'}
-          </Text>
-          <Button
-            label={
-              cloudToken ? 'Manage Cloud Account & Sync' : 'Sign In / Connect Cloud'
-            }
-            variant="primary"
-            fullWidth
-            onPress={() => router.push('/account')}
-          />
-        </Card>
-
-        {/* Profile & Income */}
-        <Card glass>
-        <Text style={[typography.heading, { color: colors.text }]}>
-          Profile & Income
-        </Text>
-        <Text
-          style={[
-            typography.caption,
-            { color: colors.muted, marginTop: 2, marginBottom: spacing.md },
-          ]}
-        >
-          Changes apply to future income entries only
-        </Text>
-
-        <Text style={[typography.caption, { color: colors.muted }]}>NAME</Text>
-        <TextInput
-          value={nameInput}
-          onChangeText={setNameInput}
-          placeholder="Your name"
-          placeholderTextColor={colors.muted}
-          accessibilityLabel="Your name"
-          style={[
-            typography.body,
-            styles.input,
-            {
-              color: colors.text,
-              backgroundColor: colors.surfaceElevated,
-              borderRadius: radii.chip,
-              marginTop: spacing.xs,
-              marginBottom: spacing.md,
-              paddingHorizontal: spacing.md,
-            },
-          ]}
-        />
-
-        <Text style={[typography.caption, { color: colors.muted }]}>
-          DEFAULT MONTHLY INCOME (₹)
-        </Text>
-        <View
-          style={[
-            styles.incomeRow,
-            {
-              backgroundColor: colors.surfaceElevated,
-              borderRadius: radii.chip,
-              marginTop: spacing.xs,
-              marginBottom: spacing.md,
-              paddingHorizontal: spacing.md,
-            },
-          ]}
-        >
-          <Text style={[typography.bodySemibold, { color: colors.primary }]}>
-            ₹
-          </Text>
-          <TextInput
-            value={formattedIncome}
-            onChangeText={(t) => {
-              const cleaned = t.replace(/[^0-9.]/g, '');
-              const parts = cleaned.split('.');
-              const whole = (parts[0] ?? '').slice(0, 9);
-              setIncomeInput(
-                parts.length > 1 ? `${whole}.${(parts[1] ?? '').slice(0, 2)}` : whole
-              );
-            }}
-            keyboardType="decimal-pad"
-            placeholder="15,000"
-            placeholderTextColor={colors.muted}
-            accessibilityLabel="Default monthly income"
-            style={[
-              typography.bodySemibold,
-              tabularNums,
-              styles.incomeField,
-              { color: colors.text },
-            ]}
-          />
-        </View>
-
-        <SegmentedControl<IncomeType>
-          value={settings.incomeType}
-          onChange={handleIncomeTypeChange}
-          options={[
-            { label: 'Fixed salary', value: 'fixed' },
-            { label: 'Irregular', value: 'irregular' },
-          ]}
-        />
-
-        <View style={{ marginTop: spacing.md }}>
-          <Button
-            label="Save profile & income"
-            variant="secondary"
-            fullWidth
-            onPress={handleSaveProfileAndIncome}
-          />
-        </View>
-      </Card>
-
-      {/* Budget Ratio */}
-      <Card glass>
-        <Text style={[typography.heading, { color: colors.text }]}>
-          Budget Split Ratio
-        </Text>
-        <Text
-          style={[
-            typography.caption,
-            { color: colors.muted, marginTop: 2, marginBottom: spacing.md },
-          ]}
-        >
-          Applies to new income deposits — past entries keep their snapshot
-        </Text>
-
-        <View style={styles.presetChips}>
-          {BUDGET_PRESETS.map((preset) => {
-            const active =
-              ratioDraft.needs === preset.ratio.needs &&
-              ratioDraft.wants === preset.ratio.wants &&
-              ratioDraft.savings === preset.ratio.savings;
-            return (
-              <Chip
-                key={preset.id}
-                label={preset.label}
-                selected={active}
-                onPress={() => setRatioDraft(preset.ratio)}
-              />
-            );
-          })}
-        </View>
-
-        <View style={{ marginTop: spacing.lg }}>
-          <Slider
-            label="Needs"
-            value={ratioDraft.needs}
-            color={colors.needs}
-            onChange={(val) =>
-              setRatioDraft((prev) => rebalanceCustomRatio(prev, 'needs', val))
-            }
-          />
-          <Slider
-            label="Wants"
-            value={ratioDraft.wants}
-            color={colors.wants}
-            onChange={(val) =>
-              setRatioDraft((prev) => rebalanceCustomRatio(prev, 'wants', val))
-            }
-          />
-          <Slider
-            label="Savings & Investing"
-            value={ratioDraft.savings}
-            color={colors.savings}
-            onChange={(val) =>
-              setRatioDraft((prev) => rebalanceCustomRatio(prev, 'savings', val))
-            }
-          />
-        </View>
-
-        {ratioChanged ? (
-          <Button
-            label="Save new split ratio"
-            fullWidth
-            onPress={handleSaveRatio}
-          />
-        ) : null}
-      </Card>
-
-      {/* Appearance & Currency */}
-      <Card glass>
-        <Text style={[typography.heading, { color: colors.text }]}>
-          Appearance
-        </Text>
-        <Text
-          style={[
-            typography.caption,
-            { color: colors.muted, marginTop: 2, marginBottom: spacing.md },
-          ]}
-        >
-          Currency: Indian Rupee (₹ INR)
-        </Text>
-        <SegmentedControl<ThemeMode>
-          value={settings.themeMode}
-          onChange={handleThemeChange}
-          options={[
-            { label: 'System', value: 'system' },
-            { label: 'Light', value: 'light' },
-            { label: 'Dark', value: 'dark' },
-          ]}
-        />
-      </Card>
-
-      {/* Active Features & Streams */}
-      <Card glass>
-        <Text style={[typography.heading, { color: colors.text }]}>
-          Income & Loans
-        </Text>
-        <Text
-          style={[
-            typography.caption,
-            { color: colors.muted, marginTop: 2, marginBottom: spacing.sm },
-          ]}
-        >
-          Manage your recurring income streams and active loans
-        </Text>
-        <View style={{ marginTop: spacing.xs, gap: spacing.sm }}>
-          <Button
-            label={`Manage Income Streams (${incomeStreams.length})`}
-            variant="secondary"
-            fullWidth
-            onPress={() => setStreamsSheetOpen(true)}
-          />
-          <Button
-            label={`Manage Loans & EMIs (${loans.length})`}
-            variant="secondary"
-            fullWidth
-            onPress={() => router.push('/loans')}
-          />
-        </View>
-      </Card>
-
-      {/* Notifications & Reminders */}
-      <Card glass>
-        <Text style={[typography.heading, { color: colors.text }]}>
-          Notifications & Reminders
-        </Text>
-        <Text
-          style={[
-            typography.caption,
-            { color: colors.muted, marginTop: 2, marginBottom: spacing.sm },
-          ]}
-        >
-          Local on-device reminders (no servers or tracking)
-        </Text>
-        <ToggleRow
-          title="EMI, Salary & SIP Reminders"
-          subtitle="Alerts 3 days before EMIs, on due day, salary credit day, and SIP dates"
-          value={settings.notifications.billReminder}
-          onValueChange={(v) => void handleToggleNotification('billReminder', v)}
-        />
-        <ToggleRow
-          title="Daily Expense Check-in (8:30 PM)"
-          subtitle="Quick evening nudge to log today's spending"
-          value={settings.notifications.dailyReminder}
-          onValueChange={(v) => void handleToggleNotification('dailyReminder', v)}
-        />
-        <ToggleRow
-          title="Weekly Money Summary (Sunday)"
-          subtitle="Weekly review prompt for bucket headroom and goals"
-          value={settings.notifications.weeklySummary}
-          onValueChange={(v) => void handleToggleNotification('weeklySummary', v)}
-        />
-      </Card>
-
-      {/* Security & Privacy */}
-      <Card glass>
-        <Text style={[typography.heading, { color: colors.text }]}>
-          Security & Privacy
-        </Text>
-        <View style={{ marginTop: spacing.sm }}>
-          <ToggleRow
-            title="App Lock (Biometrics / PIN)"
-            subtitle="Require FaceID, fingerprint, or passcode when opening Budgeto"
-            value={settings.biometricLockEnabled}
-            onValueChange={(v) => void handleToggleBiometric(v)}
-          />
-        </View>
-      </Card>
-
-      {/* Backup & Restore */}
-      <Card glass>
-        <Text style={[typography.heading, { color: colors.text }]}>
-          Backup & Restore
-        </Text>
-        <Text
-          style={[
-            typography.caption,
-            { color: colors.muted, marginTop: 2, marginBottom: spacing.md },
-          ]}
-        >
-          Export your full offline database as JSON or restore from a saved file
-        </Text>
-        <View style={{ gap: spacing.sm }}>
-          <Button
-            label="Export JSON Backup"
-            variant="secondary"
-            loading={backupBusy}
-            fullWidth
-            onPress={() => void handleExportBackup()}
-          />
-          <Button
-            label="Restore from JSON Backup"
-            variant="secondary"
-            loading={backupBusy}
-            fullWidth
-            onPress={() => void handleRestoreBackup()}
-          />
-        </View>
-      </Card>
-
-      {/* Demo Data & Onboarding */}
-      <Card glass>
-        <Text style={[typography.heading, { color: colors.text }]}>
-          Sample Data & Setup
-        </Text>
-        <View style={{ marginTop: spacing.sm }}>
-          <ToggleRow
-            title="Demo mode (₹15,000 sample data)"
-            subtitle="Fill Budgeto with a sample month of income, expenses, and goals"
-            value={settings.demoDataEnabled}
-            disabled={isBusy}
-            onValueChange={handleDemoToggle}
-          />
-        </View>
-        <View style={{ marginTop: spacing.md }}>
-          <Button
-            label="Re-run onboarding wizard"
-            variant="secondary"
-            fullWidth
-            onPress={handleReplayOnboarding}
-          />
-        </View>
-      </Card>
-
-      {/* Danger Zone */}
-      <Card glass>
-        <Text style={[typography.heading, { color: colors.danger }]}>
-          Reset Data
-        </Text>
-        <Text
-          style={[
-            typography.body,
-            { color: colors.muted, marginTop: spacing.xs, marginBottom: spacing.md },
-          ]}
-        >
-          Permanently clear all income entries, expenses, goals, and settings on
-          this device.
-        </Text>
-        <Button
-          label="Reset all data"
-          variant="danger"
-          fullWidth
-          onPress={() => setResetStep(1)}
-        />
-      </Card>
-
-      {/* Double confirmation */}
-      <ConfirmDialog
-        visible={resetStep === 1}
-        title="Reset all data?"
-        message="This will erase all your local Budgeto transactions, buckets, and goals."
-        confirmLabel="Continue"
-        destructive
-        onCancel={() => setResetStep(0)}
-        onConfirm={() => setResetStep(2)}
-      />
-
-      <ConfirmDialog
-        visible={resetStep === 2}
-        title="Are you completely sure?"
-        message="This action cannot be undone. Everything stored offline on this device will be wiped."
-        confirmLabel="Yes, wipe everything"
-        destructive
-        onCancel={() => setResetStep(0)}
-        onConfirm={handleFinalReset}
-      />
-
-      <ManageStreamsSheet
-        visible={streamsSheetOpen}
-        onClose={() => setStreamsSheetOpen(false)}
-        onAdded={(name) => setToast(`Added stream: ${name}`)}
-      />
-
-      <Snackbar
-        visible={toast !== null}
-        message={toast ?? ''}
-        onDismiss={() => setToast(null)}
-        tone="success"
-      />
+        {renderGroup('Account', accountItems)}
+        {renderGroup('Money & Planning', moneyItems)}
+        {renderGroup('Preferences', preferencesItems)}
+        {renderGroup('Data & Storage', dataItems)}
       </ScrollView>
     </LuxuryCanvas>
   );
@@ -661,21 +239,16 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  input: {
-    height: 46,
-  },
-  incomeRow: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    height: 46,
+    minHeight: 64,
   },
-  incomeField: {
-    flex: 1,
-    paddingLeft: 8,
-  },
-  presetChips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+  iconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
