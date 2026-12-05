@@ -7,7 +7,6 @@ import {
   CloudDownload,
   CloudUpload,
   LogOut,
-  Server,
   ShieldCheck,
   UserCheck,
 } from 'lucide-react-native';
@@ -15,7 +14,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -46,11 +44,9 @@ export default function CloudAccountScreen() {
 
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
-  const apiBaseUrl = useAuthStore((s) => s.apiBaseUrl);
   const lastSyncedAt = useAuthStore((s) => s.lastSyncedAt);
   const authBusy = useAuthStore((s) => s.authBusy);
   const authError = useAuthStore((s) => s.authError);
-  const setApiBaseUrl = useAuthStore((s) => s.setApiBaseUrl);
   const signInEmail = useAuthStore((s) => s.signInEmail);
   const signUpEmail = useAuthStore((s) => s.signUpEmail);
   const signInGoogle = useAuthStore((s) => s.signInGoogle);
@@ -69,10 +65,6 @@ export default function CloudAccountScreen() {
   const [name, setName] = useState(settings.userName || '');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [urlDraft, setUrlDraft] = useState(
-    apiBaseUrl || (Platform.OS === 'web' ? 'http://localhost:4000' : '')
-  );
-  const [showServerBox, setShowServerBox] = useState(!apiBaseUrl);
   const [toast, setToast] = useState<string | null>(null);
 
   const hasGoogleConfig = Boolean(
@@ -161,16 +153,7 @@ export default function CloudAccountScreen() {
     };
   }, [googleResponse, signInGoogle, completeSignedInNavigation]);
 
-  const handleSaveServerUrl = async () => {
-    await setApiBaseUrl(urlDraft);
-    setToast('Backend server URL saved');
-    setShowServerBox(false);
-  };
-
   const handleEmailSubmit = async () => {
-    if (!apiBaseUrl) {
-      await setApiBaseUrl(urlDraft);
-    }
     const cleanEmail = email.trim();
     if (!cleanEmail || !password) {
       setToast('Enter your email and password');
@@ -189,9 +172,6 @@ export default function CloudAccountScreen() {
 
   const handleGooglePress = async () => {
     clearAuthError();
-    if (!apiBaseUrl && urlDraft.trim()) {
-      await setApiBaseUrl(urlDraft);
-    }
     const isExpoGo =
       Platform.OS !== 'web' &&
       (Constants.executionEnvironment === ExecutionEnvironment.StoreClient ||
@@ -246,67 +226,6 @@ export default function CloudAccountScreen() {
           }}
           keyboardShouldPersistTaps="handled"
         >
-        {/* Server URL Config Card */}
-        <Card glass>
-          <View style={styles.rowBetween}>
-            <View style={styles.rowCenter}>
-              <Server size={18} color={colors.periwinkle} />
-              <Text
-                style={[
-                  typography.heading,
-                  { color: colors.text, marginLeft: 8 },
-                ]}
-              >
-                Backend Server
-              </Text>
-            </View>
-            <Pressable onPress={() => setShowServerBox((v) => !v)}>
-              <Text style={[typography.caption, { color: colors.primary }]}>
-                {showServerBox ? 'Hide' : 'Configure'}
-              </Text>
-            </Pressable>
-          </View>
-
-          <Text
-            style={[
-              typography.caption,
-              { color: colors.muted, marginTop: 4 },
-            ]}
-          >
-            {apiBaseUrl
-              ? `Connected target: ${apiBaseUrl}`
-              : 'Not configured yet (app works 100% offline without a server)'}
-          </Text>
-
-          {showServerBox ? (
-            <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
-              <TextInput
-                value={urlDraft}
-                onChangeText={setUrlDraft}
-                autoCapitalize="none"
-                autoCorrect={false}
-                placeholder="http://localhost:4000 or https://your-api.onrender.com"
-                placeholderTextColor={colors.muted}
-                style={[
-                  styles.input,
-                  typography.bodyMedium,
-                  {
-                    color: colors.text,
-                    borderColor: colors.border,
-                    backgroundColor: colors.surfaceElevated,
-                    borderRadius: radii.chip,
-                  },
-                ]}
-              />
-              <Button
-                label="Save Server URL"
-                variant="secondary"
-                onPress={() => void handleSaveServerUrl()}
-              />
-            </View>
-          ) : null}
-        </Card>
-
         {/* Signed-in Profile OR Sign In / Google Auth */}
         {token && user ? (
           <Card glass>

@@ -56,7 +56,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       getStoredAuthToken(),
       getStoredApiUrl(),
     ]);
-    const effectiveUrl = storedUrl ?? API_CONFIG.defaultBackendUrl;
+    const effectiveUrl = API_CONFIG.defaultBackendUrl || storedUrl || '';
 
     if (!storedToken || !effectiveUrl) {
       set({
