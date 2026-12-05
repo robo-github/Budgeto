@@ -1,6 +1,15 @@
-import React, { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -28,67 +37,129 @@ export function Snackbar({
   durationMs = 4000,
   tone = 'default',
 }: SnackbarProps) {
-  const { colors, typography, radii, spacing, minTouchTarget, reducedMotion } =
+  const { colors, typography, spacing, minTouchTarget, reducedMotion } =
     useAppTheme();
   const insets = useSafeAreaInsets();
   const opacity = useSharedValue(0);
+  const translateY = useSharedValue(14);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
+      setKeyboardHeight(e.endCoordinates?.height ?? 0);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     if (!visible) {
       opacity.value = 0;
+      translateY.value = 14;
       return;
     }
 
-    opacity.value = reducedMotion ? 1 : withTiming(1, { duration: 180 });
+    if (reducedMotion) {
+      opacity.value = 1;
+      translateY.value = 0;
+    } else {
+      opacity.value = withTiming(1, {
+        duration: 180,
+        easing: Easing.out(Easing.cubic),
+      });
+      translateY.value = withTiming(0, {
+        duration: 200,
+        easing: Easing.out(Easing.cubic),
+      });
+    }
+
     const timer = setTimeout(() => {
       onDismiss();
     }, durationMs);
 
     return () => clearTimeout(timer);
-  }, [visible, durationMs, onDismiss, opacity, reducedMotion]);
+  }, [visible, durationMs, onDismiss, opacity, translateY, reducedMotion]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
+    transform: [{ translateY: translateY.value }],
   }));
 
   if (!visible) {
     return null;
   }
 
-  const backgroundColor =
+  const accentColor =
     tone === 'success'
       ? colors.success
       : tone === 'danger'
-      ? colors.danger
-      : '#111827';
+        ? colors.danger
+        : colors.periwinkle;
+
+  const badgeBg =
+    tone === 'success'
+      ? 'rgba(16, 185, 129, 0.16)'
+      : tone === 'danger'
+        ? 'rgba(239, 68, 68, 0.16)'
+        : 'rgba(151, 178, 255, 0.16)';
+
+  const borderTint =
+    tone === 'success'
+      ? 'rgba(16, 185, 129, 0.42)'
+      : tone === 'danger'
+        ? 'rgba(239, 68, 68, 0.42)'
+        : 'rgba(151, 178, 255, 0.28)';
+
+  const IconComp =
+    tone === 'success' ? CheckCircle2 : tone === 'danger' ? AlertCircle : Info;
+
+  const bottomOffset =
+    keyboardHeight > 0
+      ? keyboardHeight + 16
+      : Math.max(insets.bottom, 16) + 74;
 
   return (
     <Animated.View
       pointerEvents="box-none"
       style={[
         styles.wrapper,
-        { bottom: Math.max(insets.bottom, 16) + 72 },
+        { bottom: bottomOffset },
         animatedStyle,
       ]}
     >
-      <View
+      <Pressable
+        onPress={onDismiss}
         style={[
           styles.toast,
           {
-            backgroundColor,
-            borderRadius: radii.button,
-            paddingHorizontal: spacing.lg,
-            paddingVertical: spacing.md,
+            backgroundColor: 'rgba(11, 15, 34, 0.95)',
+            borderColor: borderTint,
+            paddingHorizontal: spacing.md,
+            paddingVertical: spacing.sm + 2,
           },
         ]}
         accessibilityLiveRegion="polite"
       >
+        <View style={[styles.iconBadge, { backgroundColor: badgeBg }]}>
+          <IconComp size={16} color={accentColor} />
+        </View>
+
         <Text
-          style={[typography.bodyMedium, { color: colors.white, flex: 1 }]}
+          style={[
+            typography.bodyMedium,
+            { color: '#F8FAFC', flex: 1, marginLeft: spacing.sm },
+          ]}
           numberOfLines={2}
         >
           {message}
         </Text>
+
         {actionLabel && onAction ? (
           <Pressable
             onPress={() => {
@@ -98,14 +169,30 @@ export function Snackbar({
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel={actionLabel}
-            style={[styles.action, { minHeight: minTouchTarget }]}
+            style={[
+              styles.action,
+              {
+                minHeight: minTouchTarget - 10,
+                backgroundColor: 'rgba(151, 178, 255, 0.16)',
+              },
+            ]}
           >
-            <Text style={[typography.bodySemibold, { color: '#A5B4FC' }]}>
+            <Text style={[typography.caption, { color: colors.periwinkle, fontWeight: '700' }]}>
               {actionLabel}
             </Text>
           </Pressable>
-        ) : null}
-      </View>
+        ) : (
+          <Pressable
+            onPress={onDismiss}
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss notification"
+            style={styles.closeBtn}
+          >
+            <X size={14} color="rgba(226, 232, 240, 0.65)" />
+          </Pressable>
+        )}
+      </Pressable>
     </Animated.View>
   );
 }
@@ -116,20 +203,39 @@ const styles = StyleSheet.create({
     left: 16,
     right: 16,
     zIndex: 100,
+    alignItems: 'center',
   },
   toast: {
+    width: '100%',
+    maxWidth: 460,
     flexDirection: 'row',
     alignItems: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.35,
+    shadowRadius: 18,
+    elevation: 10,
+  },
+  iconBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   action: {
-    marginLeft: 12,
+    marginLeft: 10,
     justifyContent: 'center',
-    paddingHorizontal: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+  closeBtn: {
+    marginLeft: 8,
+    padding: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
-

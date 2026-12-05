@@ -12,12 +12,6 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAppTheme } from '@/theme';
@@ -39,14 +33,11 @@ export function BottomSheet({
   children,
   maxHeightPercent = 88,
 }: BottomSheetProps) {
-  const { colors, typography, radii, spacing, minTouchTarget, reducedMotion } =
+  const { colors, typography, radii, spacing, minTouchTarget } =
     useAppTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-
-  const translateY = useSharedValue(400);
-  const backdropOpacity = useSharedValue(0);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -61,29 +52,6 @@ export function BottomSheet({
       hideSub.remove();
     };
   }, []);
-
-  useEffect(() => {
-    if (visible) {
-      if (reducedMotion) {
-        translateY.value = 0;
-        backdropOpacity.value = 1;
-      } else {
-        backdropOpacity.value = withTiming(1, { duration: 180 });
-        translateY.value = withSpring(0, { damping: 22, stiffness: 260 });
-      }
-    } else {
-      translateY.value = 400;
-      backdropOpacity.value = 0;
-    }
-  }, [visible, reducedMotion, translateY, backdropOpacity]);
-
-  const sheetAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }],
-  }));
-
-  const backdropAnimatedStyle = useAnimatedStyle(() => ({
-    opacity: backdropOpacity.value,
-  }));
 
   const effectiveKeyboardHeight =
     visible && Platform.OS === 'android' ? keyboardHeight : 0;
@@ -100,7 +68,7 @@ export function BottomSheet({
     <Modal
       visible={visible}
       transparent
-      animationType="none"
+      animationType="fade"
       onRequestClose={onClose}
       statusBarTranslucent
       navigationBarTranslucent
@@ -114,22 +82,16 @@ export function BottomSheet({
             : undefined,
         ]}
       >
-        <Animated.View
-          style={[
-            styles.backdrop,
-            { backgroundColor: colors.overlay },
-            backdropAnimatedStyle,
-          ]}
-        >
+        <View style={[styles.backdrop, { backgroundColor: colors.overlay }]}>
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={onClose}
             accessibilityRole="button"
             accessibilityLabel="Close sheet"
           />
-        </Animated.View>
+        </View>
 
-        <Animated.View
+        <View
           style={[
             styles.sheet,
             {
@@ -144,7 +106,6 @@ export function BottomSheet({
               borderTopWidth: 1,
               borderColor: colors.border,
             },
-            sheetAnimatedStyle,
           ]}
           accessibilityViewIsModal
         >
@@ -208,7 +169,7 @@ export function BottomSheet({
           >
             {children}
           </ScrollView>
-        </Animated.View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
