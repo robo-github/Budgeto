@@ -72,7 +72,9 @@ function RootNavigator() {
   useEffect(() => {
     if (!isHydrated || !authHydrated) return;
     const allowBeforeReady =
-      segments[0] === '(onboarding)' || segments[0] === 'account';
+      segments[0] === '(onboarding)' ||
+      segments[0] === 'account' ||
+      segments[0] === 'oauthredirect';
     const needsAuthFirst = !authToken && !demoDataEnabled;
     if ((needsAuthFirst || !onboardingCompleted) && !allowBeforeReady) {
       router.replace('/(onboarding)/welcome');
@@ -336,6 +338,7 @@ function RootNavigator() {
             headerShadowVisible: false,
           }}
         />
+        <Stack.Screen name="oauthredirect" options={{ headerShown: false }} />
       </Stack>
     </>
   );
