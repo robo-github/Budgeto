@@ -49,6 +49,7 @@ interface AddLoanSheetProps {
 const LOAN_TYPES: { label: string; value: LoanType }[] = [
   { label: 'Home', value: 'home' },
   { label: 'Vehicle', value: 'vehicle' },
+  { label: 'Mobile EMI', value: 'mobile' },
   { label: 'Personal', value: 'personal' },
   { label: 'Education', value: 'education' },
   { label: 'Credit Card', value: 'credit_card' },
@@ -220,7 +221,11 @@ export function AddLoanSheet({
             selected={type === lt.value}
             onPress={() => {
               setType(lt.value);
-              if (lt.value === 'credit_card' || lt.value === 'course') {
+              if (
+                lt.value === 'credit_card' ||
+                lt.value === 'course' ||
+                lt.value === 'mobile'
+              ) {
                 setZeroInterest(true);
               }
             }}
@@ -239,7 +244,13 @@ export function AddLoanSheet({
               setName(t);
               setError(null);
             }}
-            placeholder="e.g. Bike Loan"
+            placeholder={
+              type === 'mobile'
+                ? 'e.g. Phone EMI'
+                : type === 'other'
+                  ? 'e.g. Custom Loan'
+                  : 'e.g. Bike Loan'
+            }
             placeholderTextColor={colors.muted}
             accessibilityLabel="Loan name"
             style={[

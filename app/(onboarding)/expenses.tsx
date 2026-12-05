@@ -48,9 +48,11 @@ const MONTHS_SHORT = [
 const LOAN_TYPE_CHIPS: { label: string; value: LoanType }[] = [
   { label: 'Home Loan', value: 'home' },
   { label: 'Bike / Car', value: 'vehicle' },
+  { label: 'Mobile EMI', value: 'mobile' },
   { label: 'Personal', value: 'personal' },
   { label: 'Education', value: 'education' },
   { label: 'Credit Card', value: 'credit_card' },
+  { label: 'Other', value: 'other' },
 ];
 
 export default function OnboardingExpensesScreen() {
@@ -152,7 +154,8 @@ export default function OnboardingExpensesScreen() {
       dueMonth: loanCadence === 'yearly' ? loanDueMonth : undefined,
       principalPaise:
         loanCadence === 'yearly' ? emiPaise : emiPaise * 12,
-      annualInterestRate: loanType === 'credit_card' ? 0 : 10,
+      annualInterestRate:
+        loanType === 'credit_card' || loanType === 'mobile' ? 0 : 10,
       tenureMonths: 12,
       emiPaise,
       dueDay: dueNum,
@@ -409,7 +412,13 @@ export default function OnboardingExpensesScreen() {
               <TextInput
                 value={loanName}
                 onChangeText={setLoanName}
-                placeholder="Loan name (e.g. Bike Loan)"
+                placeholder={
+                  loanType === 'mobile'
+                    ? 'e.g. Phone / Mobile EMI'
+                    : loanType === 'other'
+                      ? 'Enter loan name'
+                      : 'Loan name (e.g. Bike Loan)'
+                }
                 placeholderTextColor={colors.muted}
                 accessibilityLabel="Loan name"
                 style={[

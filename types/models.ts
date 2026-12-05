@@ -213,6 +213,7 @@ export interface RecurringExpense {
 export type LoanType =
   | 'home'
   | 'vehicle'
+  | 'mobile'
   | 'personal'
   | 'education'
   | 'credit_card'

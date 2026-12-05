@@ -432,6 +432,14 @@ export default function LoansScreen() {
                   </Card>
                 );
               })}
+
+              <Button
+                label="Add Another Loan / EMI"
+                variant="secondary"
+                leftIcon={<Plus size={16} color={colors.primary} />}
+                fullWidth
+                onPress={() => setAddSheetOpen(true)}
+              />
             </View>
           ) : (
             <Card>
