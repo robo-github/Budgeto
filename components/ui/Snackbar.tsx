@@ -1,3 +1,4 @@
+import { useSegments } from 'expo-router';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
 import {
@@ -40,6 +41,8 @@ export function Snackbar({
   const { colors, typography, spacing, minTouchTarget, reducedMotion } =
     useAppTheme();
   const insets = useSafeAreaInsets();
+  const segments = useSegments();
+  const inTabs = segments[0] === '(tabs)';
   const opacity = useSharedValue(0);
   const translateY = useSharedValue(14);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -121,8 +124,10 @@ export function Snackbar({
 
   const bottomOffset =
     keyboardHeight > 0
-      ? keyboardHeight + 16
-      : Math.max(insets.bottom, 16) + 74;
+      ? keyboardHeight + 12
+      : inTabs
+        ? Math.max(insets.bottom, 12) + 64
+        : Math.max(insets.bottom, 14);
 
   return (
     <Animated.View

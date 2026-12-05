@@ -683,15 +683,15 @@ export default function SettingSectionScreen() {
           onClose={() => setStreamsSheetOpen(false)}
           onAdded={(name) => setToast(`Added stream: ${name}`)}
         />
-
-          <Snackbar
-            visible={toast !== null}
-            message={toast ?? ''}
-            onDismiss={() => setToast(null)}
-            tone="success"
-          />
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <Snackbar
+        visible={toast !== null}
+        message={toast ?? ''}
+        onDismiss={() => setToast(null)}
+        tone="success"
+      />
     </LuxuryCanvas>
   );
 }
