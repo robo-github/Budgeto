@@ -1,9 +1,9 @@
 import { buildScheduledReminderPlan } from '@/lib/notifications/planner';
 import { createDefaultSettings } from '@/repositories/seed';
-import { Holding, IncomeStream, Loan } from '@/types';
+import { Holding, IncomeStream, Loan, RecurringExpense } from '@/types';
 
 describe('Rolling local notification planner', () => {
-  it('plans loan EMI (-3d/0d), salary check-in, SIP, weekly, and daily notifications within cap', () => {
+  it('plans loan EMI (-3d/-1d/0d), salary check-in, SIP (-3d/-1d/0d), weekly, and daily notifications within cap', () => {
     const now = new Date(2026, 5, 1, 8, 0, 0); // June 1, 2026 08:00 AM
     const settings = {
       ...createDefaultSettings(),
@@ -67,8 +67,11 @@ describe('Rolling local notification planner', () => {
     expect(plan.length).toBeLessThanOrEqual(45);
     expect(plan.length).toBeGreaterThan(20);
     expect(plan.some((p) => p.title.includes('EMI due in 3 days: Home Loan'))).toBe(true);
+    expect(plan.some((p) => p.title.includes('EMI due tomorrow: Home Loan'))).toBe(true);
     expect(plan.some((p) => p.title.includes('EMI due today: Home Loan'))).toBe(true);
     expect(plan.some((p) => p.title.includes('Did Primary Salary arrive?'))).toBe(true);
+    expect(plan.some((p) => p.title.includes('SIP due in 3 days: Nifty 50 SIP'))).toBe(true);
+    expect(plan.some((p) => p.title.includes('SIP due tomorrow: Nifty 50 SIP'))).toBe(true);
     expect(plan.some((p) => p.title.includes('SIP reminder: Nifty 50 SIP'))).toBe(true);
     expect(plan.some((p) => p.title.includes('Weekly Money Check-In'))).toBe(true);
     expect(plan.some((p) => p.title.includes('Evening expense check-in'))).toBe(true);
@@ -132,12 +135,71 @@ describe('Rolling local notification planner', () => {
       maxCount: 45,
     });
 
-    expect(plan).toHaveLength(2);
+    expect(plan).toHaveLength(3);
     expect(plan[0]?.title).toContain('Yearly EMI due in 3 days');
     expect(plan[0]?.triggerDate.getMonth()).toBe(8); // September (0-indexed 8)
     expect(plan[0]?.triggerDate.getDate()).toBe(17);
-    expect(plan[1]?.title).toContain('Yearly EMI due today');
+    expect(plan[1]?.title).toContain('Yearly EMI due tomorrow');
     expect(plan[1]?.triggerDate.getMonth()).toBe(8);
-    expect(plan[1]?.triggerDate.getDate()).toBe(20);
+    expect(plan[1]?.triggerDate.getDate()).toBe(19);
+    expect(plan[2]?.title).toContain('Yearly EMI due today');
+    expect(plan[2]?.triggerDate.getMonth()).toBe(8);
+    expect(plan[2]?.triggerDate.getDate()).toBe(20);
+  });
+
+  it('plans daily bank investment reminders and 3-tier recurring bill due notifications', () => {
+    const now = new Date(2026, 5, 1, 8, 0, 0);
+    const settings = {
+      ...createDefaultSettings(),
+      notifications: {
+        dailyReminder: false,
+        billReminder: true,
+        weeklySummary: false,
+      },
+    };
+    const dailyHolding: Holding = {
+      id: 'h-daily-1',
+      name: 'HDFC Daily Invest',
+      type: 'daily_plan',
+      cadence: 'daily',
+      installmentPaise: 20_000,
+      accountName: 'HDFC Bank',
+      investedPaise: 0,
+      currentValuePaise: 0,
+      updatedAt: '2026-06-01T00:00:00Z',
+    };
+    const bill: RecurringExpense = {
+      id: 'rec-1',
+      template: {
+        name: 'Wi-Fi Fiber',
+        amountPaise: 99_900,
+        bucketId: 'bucket-needs',
+        categoryId: 'cat-bills',
+      },
+      dayOfMonth: 12,
+      active: true,
+    };
+
+    const plan = buildScheduledReminderPlan({
+      settings,
+      loans: [],
+      incomeStreams: [],
+      holdings: [dailyHolding],
+      recurringExpenses: [bill],
+      now,
+      windowDays: 40,
+      maxCount: 45,
+    });
+
+    expect(
+      plan.some(
+        (p) =>
+          p.title.includes('Daily invest plan: HDFC Daily Invest') &&
+          p.body.includes('HDFC Bank')
+      )
+    ).toBe(true);
+    expect(plan.some((p) => p.title.includes('Bill due in 3 days: Wi-Fi Fiber'))).toBe(true);
+    expect(plan.some((p) => p.title.includes('Bill due tomorrow: Wi-Fi Fiber'))).toBe(true);
+    expect(plan.some((p) => p.title.includes('Bill due today: Wi-Fi Fiber'))).toBe(true);
   });
 });

@@ -44,6 +44,7 @@ function RootNavigator() {
   const loans = useFinanceStore((s) => s.loans);
   const incomeStreams = useFinanceStore((s) => s.incomeStreams);
   const holdings = useFinanceStore((s) => s.holdings);
+  const recurringExpenses = useFinanceStore((s) => s.recurringExpenses);
   const hydrate = useFinanceStore((s) => s.hydrate);
   const hydrateAuth = useAuthStore((s) => s.hydrateAuth);
   const authHydrated = useAuthStore((s) => s.authHydrated);
@@ -101,8 +102,9 @@ function RootNavigator() {
       loans,
       incomeStreams,
       holdings,
+      recurringExpenses,
     });
-  }, [isHydrated, settings, loans, incomeStreams, holdings]);
+  }, [isHydrated, settings, loans, incomeStreams, holdings, recurringExpenses]);
 
   const runBiometricAuth = useCallback(async () => {
     if (Platform.OS === 'web') {

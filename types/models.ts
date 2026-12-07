@@ -266,22 +266,33 @@ export interface TradeEntry {
 }
 
 export type HoldingType =
+  | 'daily_plan'
   | 'mutual_fund_sip'
   | 'stock'
   | 'fd'
   | 'rd'
   | 'gold'
-  | 'ppf';
+  | 'ppf'
+  | 'other';
+
+export type InvestmentCadence = 'daily' | 'monthly' | 'one_time';
 
 export interface Holding {
   id: string;
   name: string;
   type: HoldingType;
+  cadence?: InvestmentCadence;
+  /** Recurring daily or monthly contribution amount in paise */
+  installmentPaise?: number;
+  /** Bank account, app, or platform label (e.g. HDFC Savings, SBI) */
+  accountName?: string;
   investedPaise: number;
   currentValuePaise: number;
   schemeCode?: string;
   units?: number;
   sipDayOfMonth?: number;
+  /** ISO-8601 date string (YYYY-MM-DD) of last logged installment */
+  lastContributionDate?: string;
   notes?: string;
   updatedAt: string;
 }

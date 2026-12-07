@@ -1,10 +1,12 @@
-import { ChevronDown, Info } from 'lucide-react-native';
+import { useRouter } from 'expo-router';
+import { ChevronDown, Info, Plus } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import {
   AmountText,
   ApiStatusBanner,
+  Button,
   Card,
   Chip,
   LineChart,
@@ -35,6 +37,7 @@ function yearsAgoIso(years: number): string {
 }
 
 export function RealSipSection() {
+  const router = useRouter();
   const { colors, typography, spacing, radii } = useAppTheme();
 
   const [mode, setMode] = useState<'sip' | 'lumpsum'>('sip');
@@ -126,6 +129,37 @@ export function RealSipSection() {
 
   return (
     <View style={{ gap: spacing.md }}>
+      <Card glass>
+        <Text style={[typography.heading, { color: colors.text }]}>
+          Add Your Own Daily Plan or Monthly SIP
+        </Text>
+        <Text
+          style={[
+            typography.caption,
+            { color: colors.muted, marginTop: 4, marginBottom: spacing.md },
+          ]}
+        >
+          No inbuilt fund required — manually enter your bank daily invest plan
+          or monthly SIP with 3-day, 1-day, and due-day reminders.
+        </Text>
+        <View style={styles.inputsRow}>
+          <Button
+            label="Add Daily Plan"
+            variant="primary"
+            leftIcon={<Plus size={15} color={colors.white} />}
+            onPress={() => router.push('/trading?tab=portfolio&openAdd=daily')}
+            style={{ flex: 1 }}
+          />
+          <Button
+            label="Add Monthly SIP"
+            variant="secondary"
+            leftIcon={<Plus size={15} color={colors.primary} />}
+            onPress={() => router.push('/trading?tab=portfolio&openAdd=monthly')}
+            style={{ flex: 1 }}
+          />
+        </View>
+      </Card>
+
       <SegmentedControl<'sip' | 'lumpsum'>
         value={mode}
         onChange={setMode}

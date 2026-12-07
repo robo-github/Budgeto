@@ -6,6 +6,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  BellRing,
   Bike,
   CandlestickChart,
   CheckCircle2,
@@ -57,6 +58,10 @@ import {
   toISODateString,
   toMonthKey,
 } from '@/lib/formatters';
+import {
+  sendTestNotification,
+  syncRollingNotifications,
+} from '@/lib/notifications';
 import { LoanPaymentUndoPayload, useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import { Loan } from '@/types';
@@ -82,6 +87,8 @@ export default function HomeScreen() {
   const bucketTransfers = useFinanceStore((s) => s.bucketTransfers);
   const goals = useFinanceStore((s) => s.goals);
   const loans = useFinanceStore((s) => s.loans);
+  const holdings = useFinanceStore((s) => s.holdings);
+  const recurringExpenses = useFinanceStore((s) => s.recurringExpenses);
   const confirmSalaryStream = useFinanceStore((s) => s.confirmSalaryStream);
   const markLoanEmiPaid = useFinanceStore((s) => s.markLoanEmiPaid);
   const undoLoanPayment = useFinanceStore((s) => s.undoLoanPayment);
@@ -305,6 +312,33 @@ export default function HomeScreen() {
     }
   };
 
+  const handleTestNotification = async () => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    const result = await sendTestNotification();
+    if (!result.ok) {
+      setSnackbarMessage(
+        result.reason === 'permission_denied'
+          ? 'Allow notification permissions in device settings to receive alerts'
+          : result.reason === 'web_unsupported'
+            ? 'Notification alerts trigger natively on Android and iOS devices'
+            : 'Could not send test notification right now'
+      );
+      return;
+    }
+    const scheduledCount = await syncRollingNotifications({
+      settings,
+      loans,
+      incomeStreams,
+      holdings,
+      recurringExpenses,
+    });
+    setSnackbarMessage(
+      scheduledCount > 0
+        ? `Test notification sent (${scheduledCount} upcoming reminders synced)`
+        : 'Test notification sent — check your notification tray'
+    );
+  };
+
   const displayName = settings.userName || authUser?.name || 'Budgeto User';
   const userInitial = (displayName || 'B').charAt(0).toUpperCase();
 
@@ -359,17 +393,30 @@ export default function HomeScreen() {
                   </View>
                 </View>
 
-                <Pressable
-                  onPress={() => router.push('/settings')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Open settings"
-                  style={[
-                    styles.glassIconBtn,
-                    { minWidth: minTouchTarget, minHeight: minTouchTarget },
-                  ]}
-                >
-                  <SettingsIcon size={20} color={colors.white} />
-                </Pressable>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Pressable
+                    onPress={() => void handleTestNotification()}
+                    accessibilityRole="button"
+                    accessibilityLabel="Test notification"
+                    style={[
+                      styles.glassIconBtn,
+                      { minWidth: minTouchTarget, minHeight: minTouchTarget },
+                    ]}
+                  >
+                    <BellRing size={19} color={colors.white} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => router.push('/settings')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open settings"
+                    style={[
+                      styles.glassIconBtn,
+                      { minWidth: minTouchTarget, minHeight: minTouchTarget },
+                    ]}
+                  >
+                    <SettingsIcon size={20} color={colors.white} />
+                  </Pressable>
+                </View>
               </View>
 
               {/* Centered Hero Balance */}
@@ -777,6 +824,116 @@ export default function HomeScreen() {
               )}
             </>
           ) : null}
+
+          {/* Invest Plans & Manual SIPs */}
+          <View style={[styles.sectionHeader, { marginTop: spacing.xxl }]}>
+            <Text style={[typography.heading, { color: colors.text }]}>
+              Daily Invest & Monthly SIPs
+            </Text>
+            <Pressable
+              onPress={() => router.push('/trading?tab=portfolio')}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Open invest plans and portfolio"
+            >
+              <Text style={[typography.caption, { color: colors.muted }]}>
+                Manage
+              </Text>
+            </Pressable>
+          </View>
+
+          <Card glass style={{ marginTop: spacing.md }}>
+            {holdings.some(
+              (h) => h.cadence === 'daily' || h.cadence === 'monthly' || h.sipDayOfMonth
+            ) ? (
+              <View style={{ gap: spacing.sm }}>
+                {holdings
+                  .filter(
+                    (h) =>
+                      h.cadence === 'daily' ||
+                      h.cadence === 'monthly' ||
+                      h.sipDayOfMonth
+                  )
+                  .slice(0, 3)
+                  .map((h) => (
+                    <Pressable
+                      key={h.id}
+                      onPress={() => router.push('/trading?tab=portfolio')}
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        paddingVertical: 4,
+                      }}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            typography.bodySemibold,
+                            { color: colors.text },
+                          ]}
+                        >
+                          {h.name}
+                        </Text>
+                        <Text
+                          style={[typography.caption, { color: colors.muted }]}
+                        >
+                          {h.cadence === 'daily'
+                            ? `Daily bank invest${
+                                h.accountName ? ` • ${h.accountName}` : ''
+                              }`
+                            : `Monthly SIP • Day ${h.sipDayOfMonth ?? '—'}${
+                                h.accountName ? ` • ${h.accountName}` : ''
+                              }`}
+                        </Text>
+                      </View>
+                      {h.installmentPaise ? (
+                        <AmountText
+                          amountPaise={h.installmentPaise}
+                          variant="bodySemibold"
+                          color={colors.primary}
+                        />
+                      ) : null}
+                    </Pressable>
+                  ))}
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                  <Button
+                    label="+ Daily Plan"
+                    variant="secondary"
+                    onPress={() => router.push('/trading?tab=portfolio&openAdd=daily')}
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    label="+ Monthly SIP"
+                    variant="secondary"
+                    onPress={() => router.push('/trading?tab=portfolio&openAdd=monthly')}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              </View>
+            ) : (
+              <View style={{ gap: spacing.sm }}>
+                <Text style={[typography.body, { color: colors.muted }]}>
+                  Manually add your bank Daily Invest Plan or Monthly SIPs with
+                  3-day, 1-day, and due-day alerts.
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Button
+                    label="+ Daily Bank Plan"
+                    variant="primary"
+                    onPress={() => router.push('/trading?tab=portfolio&openAdd=daily')}
+                    style={{ flex: 1 }}
+                  />
+                  <Button
+                    label="+ Monthly SIP"
+                    variant="secondary"
+                    onPress={() => router.push('/trading?tab=portfolio&openAdd=monthly')}
+                    style={{ flex: 1 }}
+                  />
+                </View>
+              </View>
+            )}
+          </Card>
 
           {/* Goals Carousel */}
           <View style={[styles.sectionHeader, { marginTop: spacing.xxl }]}>

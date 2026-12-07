@@ -1,6 +1,8 @@
 import {
   analyzeTrades,
   computeTradeRealizedPnlPaise,
+  estimateMonthlyInvestmentPaise,
+  getInvestmentPlanScheduleLabel,
   getNextSipDueInfo,
   summarizeHoldings,
 } from '@/lib/calculations';
@@ -146,6 +148,40 @@ describe('Trading journal analytics & long-term holdings calculations', () => {
 
     const beforeDue = getNextSipDueInfo(15, new Date(2026, 5, 10));
     expect(beforeDue.daysLeft).toBe(5);
+  });
+
+  it('estimates monthly spend and schedule labels for daily bank plans and monthly SIPs', () => {
+    const dailyPlan: Holding = {
+      id: 'hd1',
+      name: 'HDFC Daily Gold',
+      type: 'daily_plan',
+      cadence: 'daily',
+      installmentPaise: 20_000, // ₹200/day
+      accountName: 'HDFC Bank',
+      investedPaise: 0,
+      currentValuePaise: 0,
+      updatedAt: '2026-06-01T00:00:00.000Z',
+    };
+    const monthlySip: Holding = {
+      id: 'hm1',
+      name: 'Nifty 50 SIP',
+      type: 'mutual_fund_sip',
+      cadence: 'monthly',
+      installmentPaise: 500_000, // ₹5,000/mo
+      sipDayOfMonth: 15,
+      accountName: 'SBI',
+      investedPaise: 500_000,
+      currentValuePaise: 520_000,
+      updatedAt: '2026-06-01T00:00:00.000Z',
+    };
+
+    expect(estimateMonthlyInvestmentPaise(dailyPlan)).toBe(600_000);
+    expect(estimateMonthlyInvestmentPaise(monthlySip)).toBe(500_000);
+    expect(getInvestmentPlanScheduleLabel(dailyPlan)).toContain('Daily');
+    expect(getInvestmentPlanScheduleLabel(dailyPlan)).toContain('HDFC Bank');
+    expect(
+      getInvestmentPlanScheduleLabel(monthlySip, new Date(2026, 5, 10))
+    ).toContain('SIP Day 15 • in 5d');
   });
 });
 

@@ -1,6 +1,12 @@
 import { getClampedDayInMonth } from '@/lib/calculations';
 import { formatCurrency } from '@/lib/formatters';
-import { Holding, IncomeStream, Loan, UserSettings } from '@/types';
+import {
+  Holding,
+  IncomeStream,
+  Loan,
+  RecurringExpense,
+  UserSettings,
+} from '@/types';
 
 export interface ScheduledReminderItem {
   id: string;
@@ -39,6 +45,7 @@ export function buildScheduledReminderPlan(params: {
   loans: Loan[];
   incomeStreams: IncomeStream[];
   holdings: Holding[];
+  recurringExpenses?: RecurringExpense[];
   now?: Date;
   windowDays?: number;
   maxCount?: number;
@@ -48,16 +55,23 @@ export function buildScheduledReminderPlan(params: {
     loans,
     incomeStreams,
     holdings,
+    recurringExpenses = [],
     now = new Date(),
     windowDays = DEFAULT_WINDOW_DAYS,
     maxCount = DEFAULT_MAX_NOTIFICATIONS,
   } = params;
 
   const items: ScheduledReminderItem[] = [];
+  const seenIds = new Set<string>();
+  const pushUnique = (item: ScheduledReminderItem) => {
+    if (seenIds.has(item.id)) return;
+    seenIds.add(item.id);
+    items.push(item);
+  };
   const endWindowMs = now.getTime() + windowDays * 24 * 60 * 60 * 1000;
 
   if (settings.notifications.billReminder) {
-    for (let monthOffset = 0; monthOffset <= 1; monthOffset++) {
+    for (let monthOffset = 0; monthOffset <= 2; monthOffset++) {
       const refMonth = new Date(
         now.getFullYear(),
         now.getMonth() + monthOffset,
@@ -78,11 +92,25 @@ export function buildScheduledReminderPlan(params: {
           threeDaysBefore.getTime() > now.getTime() &&
           threeDaysBefore.getTime() <= endWindowMs
         ) {
-          items.push({
-            id: `loan-pre-${loan.id}-${y}-${m}`,
+          pushUnique({
+            id: `loan-pre3-${loan.id}-${y}-${m}`,
             triggerDate: threeDaysBefore,
             title: `EMI due in 3 days: ${loan.name}`,
-            body: `${formatCurrency(loan.emiPaise)} due soon. Keep your EMI bucket ready.`,
+            body: `${formatCurrency(loan.emiPaise)} due in 3 days. Keep your EMI bucket ready.`,
+            route: `/loan/${loan.id}`,
+          });
+        }
+
+        const oneDayBefore = new Date(y, m, clampedDay - 1, 9, 30, 0);
+        if (
+          oneDayBefore.getTime() > now.getTime() &&
+          oneDayBefore.getTime() <= endWindowMs
+        ) {
+          pushUnique({
+            id: `loan-pre1-${loan.id}-${y}-${m}`,
+            triggerDate: oneDayBefore,
+            title: `EMI due tomorrow: ${loan.name}`,
+            body: `${formatCurrency(loan.emiPaise)} due tomorrow. Keep your EMI bucket funded.`,
             route: `/loan/${loan.id}`,
           });
         }
@@ -92,7 +120,7 @@ export function buildScheduledReminderPlan(params: {
           dueDayMorning.getTime() > now.getTime() &&
           dueDayMorning.getTime() <= endWindowMs
         ) {
-          items.push({
+          pushUnique({
             id: `loan-due-${loan.id}-${y}-${m}`,
             triggerDate: dueDayMorning,
             title: `EMI due today: ${loan.name}`,
@@ -116,7 +144,7 @@ export function buildScheduledReminderPlan(params: {
           creditAt.getTime() > now.getTime() &&
           creditAt.getTime() <= endWindowMs
         ) {
-          items.push({
+          pushUnique({
             id: `salary-${stream.id}-${y}-${m}`,
             triggerDate: creditAt,
             title: `Did ${stream.name} arrive?`,
@@ -127,16 +155,119 @@ export function buildScheduledReminderPlan(params: {
       }
 
       for (const h of holdings) {
-        if (!h.sipDayOfMonth) continue;
+        if (h.cadence === 'daily' || !h.sipDayOfMonth) continue;
         const sipDay = getClampedDayInMonth(y, m, h.sipDayOfMonth);
+        const amtPrefix = h.installmentPaise
+          ? `${formatCurrency(h.installmentPaise)} `
+          : '';
+        const accountSuffix = h.accountName ? ` via ${h.accountName}` : '';
+
+        const threeDaysBefore = new Date(y, m, sipDay - 3, 9, 30, 0);
+        if (
+          threeDaysBefore.getTime() > now.getTime() &&
+          threeDaysBefore.getTime() <= endWindowMs
+        ) {
+          pushUnique({
+            id: `sip-pre3-${h.id}-${y}-${m}`,
+            triggerDate: threeDaysBefore,
+            title: `SIP due in 3 days: ${h.name}`,
+            body: `${amtPrefix}monthly SIP due in 3 days (day ${sipDay})${accountSuffix}.`,
+            route: '/trading?tab=portfolio',
+          });
+        }
+
+        const oneDayBefore = new Date(y, m, sipDay - 1, 9, 30, 0);
+        if (
+          oneDayBefore.getTime() > now.getTime() &&
+          oneDayBefore.getTime() <= endWindowMs
+        ) {
+          pushUnique({
+            id: `sip-pre1-${h.id}-${y}-${m}`,
+            triggerDate: oneDayBefore,
+            title: `SIP due tomorrow: ${h.name}`,
+            body: `${amtPrefix}monthly SIP due tomorrow (day ${sipDay})${accountSuffix}.`,
+            route: '/trading?tab=portfolio',
+          });
+        }
+
         const sipAt = new Date(y, m, sipDay, 9, 15, 0);
         if (sipAt.getTime() > now.getTime() && sipAt.getTime() <= endWindowMs) {
-          items.push({
+          pushUnique({
             id: `sip-${h.id}-${y}-${m}`,
             triggerDate: sipAt,
             title: `SIP reminder: ${h.name}`,
-            body: `Scheduled monthly SIP day (${sipDay}). Review your allocation in Portfolio.`,
-            route: '/trading',
+            body: `${amtPrefix}scheduled SIP today (day ${sipDay})${accountSuffix}. Tap to review or log in Portfolio.`,
+            route: '/trading?tab=portfolio',
+          });
+        }
+      }
+
+      for (const rule of recurringExpenses) {
+        if (!rule.active || !rule.dayOfMonth) continue;
+        const billDay = getClampedDayInMonth(y, m, rule.dayOfMonth);
+        const amtLabel = formatCurrency(rule.template.amountPaise);
+
+        const threeDaysBefore = new Date(y, m, billDay - 3, 9, 30, 0);
+        if (
+          threeDaysBefore.getTime() > now.getTime() &&
+          threeDaysBefore.getTime() <= endWindowMs
+        ) {
+          pushUnique({
+            id: `bill-pre3-${rule.id}-${y}-${m}`,
+            triggerDate: threeDaysBefore,
+            title: `Bill due in 3 days: ${rule.template.name}`,
+            body: `${amtLabel} recurring bill due in 3 days.`,
+            route: '/(tabs)/budget',
+          });
+        }
+
+        const oneDayBefore = new Date(y, m, billDay - 1, 9, 30, 0);
+        if (
+          oneDayBefore.getTime() > now.getTime() &&
+          oneDayBefore.getTime() <= endWindowMs
+        ) {
+          pushUnique({
+            id: `bill-pre1-${rule.id}-${y}-${m}`,
+            triggerDate: oneDayBefore,
+            title: `Bill due tomorrow: ${rule.template.name}`,
+            body: `${amtLabel} recurring bill due tomorrow.`,
+            route: '/(tabs)/budget',
+          });
+        }
+
+        const dueAt = new Date(y, m, billDay, 9, 0, 0);
+        if (dueAt.getTime() > now.getTime() && dueAt.getTime() <= endWindowMs) {
+          pushUnique({
+            id: `bill-due-${rule.id}-${y}-${m}`,
+            triggerDate: dueAt,
+            title: `Bill due today: ${rule.template.name}`,
+            body: `${amtLabel} recurring bill due today.`,
+            route: '/(tabs)/budget',
+          });
+        }
+      }
+    }
+
+    // Daily Invest Plan rolling reminders (up to 14 days so monthly due alerts stay well within cap)
+    const dailyInvestHorizonDays = Math.min(windowDays, 14);
+    for (const h of holdings) {
+      if (h.cadence !== 'daily') continue;
+      for (let dayOffset = 0; dayOffset <= dailyInvestHorizonDays; dayOffset++) {
+        const candidate = makeAtHour(now, dayOffset, 8, 45);
+        if (
+          candidate.getTime() > now.getTime() &&
+          candidate.getTime() <= endWindowMs
+        ) {
+          pushUnique({
+            id: `daily-invest-${h.id}-${dayOffset}`,
+            triggerDate: candidate,
+            title: `Daily invest plan: ${h.name}`,
+            body: `${
+              h.installmentPaise
+                ? `${formatCurrency(h.installmentPaise)} daily plan`
+                : 'Daily investment'
+            }${h.accountName ? ` via ${h.accountName}` : ''}. Tap to log today's contribution.`,
+            route: '/trading?tab=portfolio',
           });
         }
       }
@@ -165,11 +296,25 @@ export function buildScheduledReminderPlan(params: {
           threeDaysBefore.getTime() > now.getTime() &&
           threeDaysBefore.getTime() <= yearlyHorizonMs
         ) {
-          items.push({
-            id: `loan-yearly-pre-${loan.id}-${y}`,
+          pushUnique({
+            id: `loan-yearly-pre3-${loan.id}-${y}`,
             triggerDate: threeDaysBefore,
             title: `Yearly EMI due in 3 days: ${loan.name}`,
             body: `${formatCurrency(loan.emiPaise)} due on ${clampedDay}/${loan.dueMonth}. Keep your EMI bucket ready.`,
+            route: `/loan/${loan.id}`,
+          });
+        }
+
+        const oneDayBefore = new Date(y, dueMonth0, clampedDay - 1, 9, 30, 0);
+        if (
+          oneDayBefore.getTime() > now.getTime() &&
+          oneDayBefore.getTime() <= yearlyHorizonMs
+        ) {
+          pushUnique({
+            id: `loan-yearly-pre1-${loan.id}-${y}`,
+            triggerDate: oneDayBefore,
+            title: `Yearly EMI due tomorrow: ${loan.name}`,
+            body: `${formatCurrency(loan.emiPaise)} due tomorrow (${clampedDay}/${loan.dueMonth}). Keep your EMI bucket ready.`,
             route: `/loan/${loan.id}`,
           });
         }
@@ -179,7 +324,7 @@ export function buildScheduledReminderPlan(params: {
           dueDayMorning.getTime() > now.getTime() &&
           dueDayMorning.getTime() <= yearlyHorizonMs
         ) {
-          items.push({
+          pushUnique({
             id: `loan-yearly-due-${loan.id}-${y}`,
             triggerDate: dueDayMorning,
             title: `Yearly EMI due today: ${loan.name}`,

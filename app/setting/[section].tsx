@@ -1,5 +1,6 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { BellRing } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -30,12 +31,15 @@ import {
   pickAndValidateJsonBackup,
 } from '@/lib/export/backup';
 import {
+  formatDisplayDate,
   formatIndianIntegerString,
   paiseToRupees,
   parseRupeeInputToPaise,
 } from '@/lib/formatters';
 import {
+  buildScheduledReminderPlan,
   requestNotificationPermissions,
+  sendTestNotification,
   syncRollingNotifications,
 } from '@/lib/notifications';
 import { getLocalFinanceRepository } from '@/repositories';
@@ -84,6 +88,7 @@ export default function SettingSectionScreen() {
   const incomeStreams = useFinanceStore((s) => s.incomeStreams);
   const loans = useFinanceStore((s) => s.loans);
   const holdings = useFinanceStore((s) => s.holdings);
+  const recurringExpenses = useFinanceStore((s) => s.recurringExpenses);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const toggleDemoData = useFinanceStore((s) => s.toggleDemoData);
   const importSnapshotData = useFinanceStore((s) => s.importSnapshotData);
@@ -190,6 +195,7 @@ export default function SettingSectionScreen() {
       loans,
       incomeStreams,
       holdings,
+      recurringExpenses,
       requestPermissionIfNeeded: nextVal,
     });
     setToast(
@@ -200,6 +206,45 @@ export default function SettingSectionScreen() {
         : 'Reminder disabled'
     );
   };
+
+  const handleTestNotification = async () => {
+    const result = await sendTestNotification();
+    if (!result.ok) {
+      setToast(
+        result.reason === 'permission_denied'
+          ? 'Enable notification permissions in system settings'
+          : result.reason === 'web_unsupported'
+            ? 'Local notifications fire on Android and iOS builds'
+            : 'Could not trigger test notification'
+      );
+      return;
+    }
+    const count = await syncRollingNotifications({
+      settings,
+      loans,
+      incomeStreams,
+      holdings,
+      recurringExpenses,
+    });
+    setToast(
+      count > 0
+        ? `Test notification sent! ${count} upcoming alerts scheduled`
+        : 'Test notification sent! Check your notification tray'
+    );
+  };
+
+  const upcomingAlerts = useMemo(
+    () =>
+      buildScheduledReminderPlan({
+        settings,
+        loans,
+        incomeStreams,
+        holdings,
+        recurringExpenses,
+        maxCount: 8,
+      }),
+    [settings, loans, incomeStreams, holdings, recurringExpenses]
+  );
 
   const handleToggleBiometric = async (enabled: boolean) => {
     if (Platform.OS === 'web') {
@@ -482,37 +527,95 @@ export default function SettingSectionScreen() {
         ) : null}
 
         {section === 'notifications' ? (
-          <Card glass>
-            <Text style={[typography.heading, { color: colors.text }]}>
-              Notifications & Reminders
-            </Text>
-            <Text
-              style={[
-                typography.caption,
-                { color: colors.muted, marginTop: 2, marginBottom: spacing.sm },
-              ]}
-            >
-              Local on-device reminders (no servers or tracking)
-            </Text>
-            <ToggleRow
-              title="EMI, Salary & SIP Reminders"
-              subtitle="Alerts 3 days before EMIs, on due day, salary credit day, and SIP dates"
-              value={settings.notifications.billReminder}
-              onValueChange={(v) => void handleToggleNotification('billReminder', v)}
-            />
-            <ToggleRow
-              title="Daily Expense Check-in (8:30 PM)"
-              subtitle="Quick evening nudge to log today's spending"
-              value={settings.notifications.dailyReminder}
-              onValueChange={(v) => void handleToggleNotification('dailyReminder', v)}
-            />
-            <ToggleRow
-              title="Weekly Money Summary (Sunday)"
-              subtitle="Weekly review prompt for bucket headroom and goals"
-              value={settings.notifications.weeklySummary}
-              onValueChange={(v) => void handleToggleNotification('weeklySummary', v)}
-            />
-          </Card>
+          <>
+            <Card glass>
+              <Text style={[typography.heading, { color: colors.text }]}>
+                Notifications & Reminders
+              </Text>
+              <Text
+                style={[
+                  typography.caption,
+                  { color: colors.muted, marginTop: 2, marginBottom: spacing.sm },
+                ]}
+              >
+                Local on-device reminders (3 days before, 1 day before, and on due day)
+              </Text>
+              <ToggleRow
+                title="EMI, Bill & SIP Due Reminders"
+                subtitle="Alerts 3 days before, 1 day before, and on due day for EMIs, bills, salary & SIP plans"
+                value={settings.notifications.billReminder}
+                onValueChange={(v) => void handleToggleNotification('billReminder', v)}
+              />
+              <ToggleRow
+                title="Daily Expense Check-in (8:30 PM)"
+                subtitle="Quick evening nudge to log today's spending"
+                value={settings.notifications.dailyReminder}
+                onValueChange={(v) => void handleToggleNotification('dailyReminder', v)}
+              />
+              <ToggleRow
+                title="Weekly Money Summary (Sunday)"
+                subtitle="Weekly review prompt for bucket headroom and goals"
+                value={settings.notifications.weeklySummary}
+                onValueChange={(v) => void handleToggleNotification('weeklySummary', v)}
+              />
+
+              <View style={{ marginTop: spacing.md }}>
+                <Button
+                  label="Send Test Notification"
+                  leftIcon={<BellRing size={16} color={colors.white} />}
+                  fullWidth
+                  onPress={() => void handleTestNotification()}
+                />
+              </View>
+            </Card>
+
+            <Card glass>
+              <Text style={[typography.heading, { color: colors.text }]}>
+                Upcoming Scheduled Alerts ({upcomingAlerts.length})
+              </Text>
+              <Text
+                style={[
+                  typography.caption,
+                  { color: colors.muted, marginTop: 2, marginBottom: spacing.md },
+                ]}
+              >
+                Automatically refreshed whenever loans, SIPs, or bills change
+              </Text>
+              {upcomingAlerts.length > 0 ? (
+                <View style={{ gap: spacing.sm }}>
+                  {upcomingAlerts.map((alert) => {
+                    const hh = String(alert.triggerDate.getHours()).padStart(2, '0');
+                    const mm = String(alert.triggerDate.getMinutes()).padStart(2, '0');
+                    const iso = `${alert.triggerDate.getFullYear()}-${String(
+                      alert.triggerDate.getMonth() + 1
+                    ).padStart(2, '0')}-${String(alert.triggerDate.getDate()).padStart(2, '0')}`;
+                    return (
+                      <View
+                        key={alert.id}
+                        style={{
+                          paddingVertical: spacing.sm,
+                          paddingHorizontal: spacing.md,
+                          borderRadius: radii.chip,
+                          backgroundColor: colors.surfaceElevated,
+                        }}
+                      >
+                        <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                          {alert.title}
+                        </Text>
+                        <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
+                          {formatDisplayDate(iso)} at {hh}:{mm} • {alert.body}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              ) : (
+                <Text style={[typography.caption, { color: colors.muted }]}>
+                  Turn on at least one reminder toggle above to preview scheduled alerts.
+                </Text>
+              )}
+            </Card>
+          </>
         ) : null}
 
         {section === 'privacy' ? (

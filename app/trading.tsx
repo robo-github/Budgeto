@@ -1,4 +1,5 @@
-import { Stack } from 'expo-router';
+import * as Haptics from 'expo-haptics';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import {
   AlertOctagon,
   ArrowDownLeft,
@@ -35,7 +36,8 @@ import {
 import {
   analyzeTrades,
   computeMonthBucketSummaries,
-  getNextSipDueInfo,
+  estimateMonthlyInvestmentPaise,
+  getInvestmentPlanScheduleLabel,
   HOLDING_TYPE_META,
   summarizeHoldings,
 } from '@/lib/calculations';
@@ -47,12 +49,13 @@ import {
 } from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
-import { Holding, TradeEntry } from '@/types';
+import { Holding, InvestmentCadence, TradeEntry } from '@/types';
 
 type TradingTab = 'journal' | 'portfolio';
 
 export default function TradingAndPortfolioScreen() {
   const { colors, typography, spacing, radii } = useAppTheme();
+  const params = useLocalSearchParams<{ tab?: string; openAdd?: string }>();
 
   const settings = useFinanceStore((s) => s.settings);
   const buckets = useFinanceStore((s) => s.buckets);
@@ -61,18 +64,35 @@ export default function TradingAndPortfolioScreen() {
   const bucketTransfers = useFinanceStore((s) => s.bucketTransfers);
   const trades = useFinanceStore((s) => s.trades);
   const holdings = useFinanceStore((s) => s.holdings);
+  const upsertHolding = useFinanceStore((s) => s.upsertHolding);
   const deleteTrade = useFinanceStore((s) => s.deleteTrade);
   const deleteHolding = useFinanceStore((s) => s.deleteHolding);
 
   const tradingActive =
     settings.enabledModules.trading || trades.length > 0;
+  const requestedAdd: InvestmentCadence | null =
+    params.openAdd === 'daily' ||
+    params.openAdd === 'monthly' ||
+    params.openAdd === 'one_time'
+      ? params.openAdd
+      : null;
 
   const [tab, setTab] = useState<TradingTab>(
-    tradingActive ? 'journal' : 'portfolio'
+    params.tab === 'portfolio' || requestedAdd !== null
+      ? 'portfolio'
+      : params.tab === 'journal'
+        ? 'journal'
+        : tradingActive
+          ? 'journal'
+          : 'portfolio'
   );
   const [tradeSheetOpen, setTradeSheetOpen] = useState(false);
   const [editingTrade, setEditingTrade] = useState<TradeEntry | null>(null);
-  const [holdingSheetOpen, setHoldingSheetOpen] = useState(false);
+  const [holdingSheetOpen, setHoldingSheetOpen] = useState(
+    requestedAdd !== null
+  );
+  const [defaultHoldingCadence, setDefaultHoldingCadence] =
+    useState<InvestmentCadence>(requestedAdd ?? 'monthly');
   const [editingHolding, setEditingHolding] = useState<Holding | null>(null);
   const [withdrawSheetOpen, setWithdrawSheetOpen] = useState(false);
   const [limitsSheetOpen, setLimitsSheetOpen] = useState(false);
@@ -114,6 +134,32 @@ export default function TradingAndPortfolioScreen() {
   );
 
   const portfolio = useMemo(() => summarizeHoldings(holdings), [holdings]);
+
+  const plannedMonthlyInvestPaise = useMemo(
+    () =>
+      holdings.reduce((sum, h) => sum + estimateMonthlyInvestmentPaise(h), 0),
+    [holdings]
+  );
+
+  const handleOpenAddPlan = (mode: InvestmentCadence) => {
+    setEditingHolding(null);
+    setDefaultHoldingCadence(mode);
+    setHoldingSheetOpen(true);
+  };
+
+  const handleLogInstallment = async (holding: Holding) => {
+    const inst = holding.installmentPaise ?? 0;
+    if (inst <= 0) return;
+    await upsertHolding({
+      ...holding,
+      investedPaise: holding.investedPaise + inst,
+      currentValuePaise: holding.currentValuePaise + inst,
+      lastContributionDate: todayIso,
+      updatedAt: new Date().toISOString(),
+    });
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    setToast(`Logged ${formatCurrency(inst)} into ${holding.name}`);
+  };
 
   const maxMonthlyBarAbs = useMemo(
     () =>
@@ -578,10 +624,28 @@ export default function TradingAndPortfolioScreen() {
                   label="Add"
                   variant="secondary"
                   leftIcon={<Plus size={15} color={colors.primary} />}
-                  onPress={() => {
-                    setEditingHolding(null);
-                    setHoldingSheetOpen(true);
-                  }}
+                  onPress={() => handleOpenAddPlan('monthly')}
+                />
+              </View>
+
+              <View
+                style={{
+                  flexDirection: 'row',
+                  gap: 8,
+                  marginTop: spacing.md,
+                }}
+              >
+                <Button
+                  label="+ Daily Bank Plan"
+                  variant="primary"
+                  onPress={() => handleOpenAddPlan('daily')}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  label="+ Monthly SIP"
+                  variant="secondary"
+                  onPress={() => handleOpenAddPlan('monthly')}
+                  style={{ flex: 1 }}
                 />
               </View>
 
@@ -622,6 +686,9 @@ export default function TradingAndPortfolioScreen() {
                 ]}
               >
                 Total invested: {formatCurrency(portfolio.totalInvestedPaise)}
+                {plannedMonthlyInvestPaise > 0
+                  ? ` • Planned: ${formatCurrency(plannedMonthlyInvestPaise)}/mo`
+                  : ''}
               </Text>
             </Card>
 
@@ -674,10 +741,10 @@ export default function TradingAndPortfolioScreen() {
               </Card>
             ) : null}
 
-            {/* Holdings List */}
+            {/* Holdings & Manual Invest Plans List */}
             <Card glass>
               <Text style={[typography.heading, { color: colors.text }]}>
-                Holdings ({holdings.length})
+                Invest Plans & Holdings ({holdings.length})
               </Text>
 
               {holdings.length > 0 ? (
@@ -685,9 +752,10 @@ export default function TradingAndPortfolioScreen() {
                   {holdings.map((h) => {
                     const gain = h.currentValuePaise - h.investedPaise;
                     const meta = HOLDING_TYPE_META[h.type];
-                    const sipInfo = h.sipDayOfMonth
-                      ? getNextSipDueInfo(h.sipDayOfMonth, now)
-                      : null;
+                    const scheduleLabel = getInvestmentPlanScheduleLabel(h, now);
+                    const hasInstallment =
+                      (h.installmentPaise ?? 0) > 0 &&
+                      h.cadence !== 'one_time';
                     return (
                       <View
                         key={h.id}
@@ -717,24 +785,47 @@ export default function TradingAndPortfolioScreen() {
                               { color: colors.muted, marginTop: 2 },
                             ]}
                           >
-                            {meta.label} • Invested{' '}
+                            {meta.label}
+                            {scheduleLabel ? ` • ${scheduleLabel}` : ''} • Invested{' '}
                             {formatCurrency(h.investedPaise)}
-                            {sipInfo ? ` • ${sipInfo.label}` : ''}
                           </Text>
                         </Pressable>
 
-                        <View style={{ alignItems: 'flex-end' }}>
+                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
                           <AmountText
                             amountPaise={h.currentValuePaise}
                             variant="bodySemibold"
                             color={colors.text}
                           />
-                          <AmountText
-                            amountPaise={gain}
-                            showPlusSign
-                            variant="caption"
-                            color={gain >= 0 ? colors.success : colors.danger}
-                          />
+                          {hasInstallment ? (
+                            <Pressable
+                              onPress={() => void handleLogInstallment(h)}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Log installment for ${h.name}`}
+                              style={{
+                                backgroundColor: colors.primarySoft,
+                                borderRadius: radii.pill,
+                                paddingHorizontal: 10,
+                                paddingVertical: 4,
+                              }}
+                            >
+                              <Text
+                                style={[
+                                  typography.caption,
+                                  { color: colors.primary, fontSize: 11 },
+                                ]}
+                              >
+                                + Log {formatCurrency(h.installmentPaise!)}
+                              </Text>
+                            </Pressable>
+                          ) : (
+                            <AmountText
+                              amountPaise={gain}
+                              showPlusSign
+                              variant="caption"
+                              color={gain >= 0 ? colors.success : colors.danger}
+                            />
+                          )}
                         </View>
 
                         <Pressable
@@ -753,13 +844,10 @@ export default function TradingAndPortfolioScreen() {
               ) : (
                 <View style={{ marginTop: spacing.md }}>
                   <EmptyState
-                    title="No holdings yet"
-                    description="Track Mutual Fund SIPs, Stocks, FDs, RDs, Gold, or PPF here."
-                    actionLabel="Add First Holding"
-                    onAction={() => {
-                      setEditingHolding(null);
-                      setHoldingSheetOpen(true);
-                    }}
+                    title="No invest plans or holdings yet"
+                    description="Manually add your bank Daily Invest Plan, Monthly SIPs, Mutual Funds, FDs, RDs, Gold, or PPF here."
+                    actionLabel="Add Daily Plan"
+                    onAction={() => handleOpenAddPlan('daily')}
                   />
                 </View>
               )}
@@ -804,7 +892,8 @@ export default function TradingAndPortfolioScreen() {
           setEditingHolding(null);
         }}
         editingHolding={editingHolding}
-        onSaved={(h) => setToast(`Saved holding: ${h.name}`)}
+        defaultCadence={defaultHoldingCadence}
+        onSaved={(h) => setToast(`Saved investment plan: ${h.name}`)}
       />
 
       <WithdrawProfitSheet

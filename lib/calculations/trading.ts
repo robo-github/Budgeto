@@ -48,12 +48,14 @@ export const HOLDING_TYPE_META: Record<
   HoldingType,
   { label: string; color: string }
 > = {
+  daily_plan: { label: 'Daily Bank Plan', color: '#0EA5E9' },
   mutual_fund_sip: { label: 'Mutual Fund SIP', color: '#383BFF' },
   stock: { label: 'Stocks', color: '#6729FF' },
   fd: { label: 'Fixed Deposit', color: '#10B981' },
   rd: { label: 'Recurring Deposit', color: '#97B2FF' },
   gold: { label: 'Gold', color: '#F59E0B' },
   ppf: { label: 'PPF', color: '#BAAEFF' },
+  other: { label: 'Other Plan', color: '#64748B' },
 };
 
 const TAG_LABEL: Record<TradeTag, string> = {
@@ -338,5 +340,38 @@ export function getNextSipDueInfo(
     (targetDate.getTime() - todayMid.getTime()) / (24 * 60 * 60 * 1000)
   );
   return { daysLeft, label: `SIP Day ${clampedDay} • in ${daysLeft}d` };
+}
+
+export function estimateMonthlyInvestmentPaise(holding: Holding): number {
+  const installment = Math.max(0, holding.installmentPaise ?? 0);
+  if (installment <= 0) return 0;
+  if (holding.cadence === 'daily') {
+    return installment * 30;
+  }
+  if (holding.cadence === 'monthly' || holding.sipDayOfMonth) {
+    return installment;
+  }
+  return 0;
+}
+
+export function getInvestmentPlanScheduleLabel(
+  holding: Holding,
+  now: Date = new Date()
+): string | null {
+  const accountSuffix = holding.accountName ? ` • ${holding.accountName}` : '';
+  if (holding.cadence === 'daily') {
+    const amt = holding.installmentPaise
+      ? ` ${formatCurrency(holding.installmentPaise)}/day`
+      : '';
+    return `Daily${amt}${accountSuffix}`;
+  }
+  if (holding.sipDayOfMonth) {
+    const sipInfo = getNextSipDueInfo(holding.sipDayOfMonth, now);
+    const amt = holding.installmentPaise
+      ? ` • ${formatCurrency(holding.installmentPaise)}/mo`
+      : '';
+    return `${sipInfo.label}${amt}${accountSuffix}`;
+  }
+  return holding.accountName ? holding.accountName : null;
 }
 
