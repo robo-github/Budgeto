@@ -5,13 +5,15 @@ import {
   ArrowDownLeft,
   CandlestickChart,
   Lightbulb,
+  Link2,
   PiggyBank,
   Plus,
+  RefreshCw,
   ShieldAlert,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -30,9 +32,15 @@ import {
 import {
   AddHoldingSheet,
   AddTradeSheet,
+  NotionJournalSheet,
   TradingLimitsSheet,
   WithdrawProfitSheet,
 } from '@/features/trading';
+import { pullTradesFromNotion, pushTradeToNotion } from '@/lib/api';
+import {
+  getStoredNotionConfig,
+  StoredNotionConfig,
+} from '@/lib/auth/sessionStorage';
 import {
   analyzeTrades,
   computeMonthBucketSummaries,
@@ -64,6 +72,7 @@ export default function TradingAndPortfolioScreen() {
   const bucketTransfers = useFinanceStore((s) => s.bucketTransfers);
   const trades = useFinanceStore((s) => s.trades);
   const holdings = useFinanceStore((s) => s.holdings);
+  const upsertTrade = useFinanceStore((s) => s.upsertTrade);
   const upsertHolding = useFinanceStore((s) => s.upsertHolding);
   const deleteTrade = useFinanceStore((s) => s.deleteTrade);
   const deleteHolding = useFinanceStore((s) => s.deleteHolding);
@@ -100,7 +109,22 @@ export default function TradingAndPortfolioScreen() {
   const [deletingHolding, setDeletingHolding] = useState<Holding | null>(null);
   const [visibleTradesLimit, setVisibleTradesLimit] = useState(25);
   const [visibleHoldingsLimit, setVisibleHoldingsLimit] = useState(25);
+  const [notionSheetOpen, setNotionSheetOpen] = useState(false);
+  const [notionConfig, setNotionConfig] = useState<StoredNotionConfig | null>(
+    null
+  );
+  const [notionSyncing, setNotionSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void getStoredNotionConfig().then((cfg) => {
+      if (active) setNotionConfig(cfg);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const now = useMemo(() => new Date(), []);
   const todayIso = toISODateString(now);
@@ -161,6 +185,35 @@ export default function TradingAndPortfolioScreen() {
     });
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     setToast(`Logged ${formatCurrency(inst)} into ${holding.name}`);
+  };
+
+  const handleQuickNotionSync = async () => {
+    if (!notionConfig) {
+      setNotionSheetOpen(true);
+      return;
+    }
+    setNotionSyncing(true);
+    try {
+      const res = await pullTradesFromNotion({
+        token: notionConfig.token,
+        databaseIdOrUrl: notionConfig.databaseId,
+      });
+      if (!res.ok) {
+        setToast(res.error);
+        return;
+      }
+      for (const item of res.data.trades) {
+        await upsertTrade(item);
+      }
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      setToast(
+        `Synced ${res.data.trades.length} trade${
+          res.data.trades.length === 1 ? '' : 's'
+        } from Notion`
+      );
+    } finally {
+      setNotionSyncing(false);
+    }
   };
 
   const maxMonthlyBarAbs = useMemo(
@@ -344,6 +397,68 @@ export default function TradingAndPortfolioScreen() {
                   onPress={() => setWithdrawSheetOpen(true)}
                   style={{ flex: 1 }}
                 />
+              </View>
+            </Card>
+
+            {/* Notion Trade Journal Sync Card */}
+            <Card glass>
+              <View style={styles.rowBetween}>
+                <View style={[styles.rowCenter, { flex: 1 }]}>
+                  <Link2 size={18} color={colors.periwinkle} />
+                  <View style={{ marginLeft: 8, flex: 1 }}>
+                    <Text style={[typography.heading, { color: colors.text }]}>
+                      Notion Trade Journal
+                    </Text>
+                    <Text
+                      style={[
+                        typography.caption,
+                        { color: colors.muted, marginTop: 2 },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {notionConfig
+                        ? `Linked: ${notionConfig.databaseTitle ?? 'Database'}${
+                            notionConfig.autoSync ? ' • Auto-sync on' : ''
+                          }`
+                        : 'Link your Notion integration token & database ID'}
+                    </Text>
+                  </View>
+                </View>
+                {notionConfig ? (
+                  <Chip
+                    label="Connected"
+                    selected
+                    accentColor={colors.success}
+                  />
+                ) : null}
+              </View>
+
+              <View style={[styles.actionRow, { marginTop: spacing.md }]}>
+                {notionConfig ? (
+                  <>
+                    <Button
+                      label="Sync Now"
+                      variant="secondary"
+                      loading={notionSyncing}
+                      leftIcon={<RefreshCw size={15} color={colors.primary} />}
+                      onPress={() => void handleQuickNotionSync()}
+                      style={{ flex: 1 }}
+                    />
+                    <Button
+                      label="Settings"
+                      variant="ghost"
+                      onPress={() => setNotionSheetOpen(true)}
+                    />
+                  </>
+                ) : (
+                  <Button
+                    label="Connect Notion Journal"
+                    variant="secondary"
+                    leftIcon={<Link2 size={15} color={colors.primary} />}
+                    onPress={() => setNotionSheetOpen(true)}
+                    style={{ flex: 1 }}
+                  />
+                )}
               </View>
             </Card>
 
@@ -896,13 +1011,40 @@ export default function TradingAndPortfolioScreen() {
           setEditingTrade(null);
         }}
         editingTrade={editingTrade}
-        onSaved={(t) =>
-          setToast(
-            `Logged ${t.symbol} (${
-              t.realizedPnlPaise >= 0 ? '+' : ''
-            }${formatCurrency(t.realizedPnlPaise)})`
-          )
-        }
+        onSaved={(t) => {
+          const pnlText = `${t.realizedPnlPaise >= 0 ? '+' : ''}${formatCurrency(
+            t.realizedPnlPaise
+          )}`;
+          if (
+            notionConfig?.autoSync &&
+            !t.id.startsWith('notion-')
+          ) {
+            setToast(`Logged ${t.symbol} (${pnlText}) — syncing to Notion...`);
+            void pushTradeToNotion({
+              token: notionConfig.token,
+              databaseIdOrUrl: notionConfig.databaseId,
+              trade: t,
+            }).then((res) => {
+              if (res.ok) {
+                void upsertTrade({
+                  ...t,
+                  id: `notion-${res.data.notionPageId.replace(/-/g, '')}`,
+                });
+                setToast(`Logged ${t.symbol} (${pnlText}) & saved to Notion`);
+              }
+            });
+          } else {
+            setToast(`Logged ${t.symbol} (${pnlText})`);
+          }
+        }}
+      />
+
+      <NotionJournalSheet
+        visible={notionSheetOpen}
+        onClose={() => setNotionSheetOpen(false)}
+        storedConfig={notionConfig}
+        onConfigChanged={setNotionConfig}
+        onSynced={(msg) => setToast(msg)}
       />
 
       <AddHoldingSheet

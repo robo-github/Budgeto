@@ -1,0 +1,95 @@
+import {
+  buildNotionPagePropertiesForTrade,
+  extractNotionDatabaseId,
+  mapNotionPageToTrade,
+} from '../lib/api/notionTrades';
+import { TradeEntry } from '../types';
+
+describe('Notion Trade Journal integration helpers', () => {
+  it('extracts and hyphenates Notion database IDs from raw IDs, UUIDs, and URLs', () => {
+    const rawHex = '1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d';
+    const expectedUuid = '1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d';
+
+    expect(extractNotionDatabaseId(rawHex)).toBe(expectedUuid);
+    expect(extractNotionDatabaseId(expectedUuid)).toBe(expectedUuid);
+    expect(
+      extractNotionDatabaseId(
+        `https://www.notion.so/myworkspace/Trade-Journal-${rawHex}?v=99999999999999999999999999999999`
+      )
+    ).toBe(expectedUuid);
+    expect(extractNotionDatabaseId('short-id')).toBeNull();
+    expect(extractNotionDatabaseId('')).toBeNull();
+  });
+
+  it('maps flexible Notion database rows into Budgeto TradeEntry items', () => {
+    const mapped = mapNotionPageToTrade({
+      id: 'aaaa1111-bbbb-2222-cccc-333344445555',
+      created_time: '2026-12-07T09:30:00.000Z',
+      properties: {
+        Symbol: { type: 'title', title: [{ plain_text: 'reliance' }] },
+        Date: { type: 'date', date: { start: '2026-12-06' } },
+        Side: { type: 'select', select: { name: 'Buy' } },
+        Instrument: { type: 'select', select: { name: 'Stock' } },
+        Tag: { type: 'select', select: { name: 'Swing' } },
+        Quantity: { type: 'number', number: 10 },
+        'Entry Price': { type: 'number', number: 1200 },
+        'Exit Price': { type: 'number', number: 1260 },
+        Charges: { type: 'number', number: 40 },
+        Notes: {
+          type: 'rich_text',
+          rich_text: [{ plain_text: 'Breakout retest' }],
+        },
+      },
+    });
+
+    expect(mapped).not.toBeNull();
+    expect(mapped!.id).toBe('notion-aaaa1111bbbb2222cccc333344445555');
+    expect(mapped!.symbol).toBe('RELIANCE');
+    expect(mapped!.date).toBe('2026-12-06');
+    expect(mapped!.side).toBe('buy');
+    expect(mapped!.instrument).toBe('stock');
+    expect(mapped!.tag).toBe('swing');
+    expect(mapped!.quantity).toBe(10);
+    // (1260 - 1200) * 10 - 40 = 560 INR -> 56,000 paise
+    expect(mapped!.realizedPnlPaise).toBe(56_000);
+    expect(mapped!.notes).toBe('Breakout retest');
+  });
+
+  it('uses explicit P&L column when present and skips missing columns on push', () => {
+    const fromPnlOnly = mapNotionPageToTrade({
+      id: '1234',
+      properties: {
+        Trade: { type: 'title', title: [{ plain_text: 'NIFTY CE' }] },
+        Instrument: { type: 'select', select: { name: 'F&O' } },
+        'Net P&L': { type: 'formula', formula: { number: -450 } },
+      },
+    });
+    expect(fromPnlOnly!.instrument).toBe('fno');
+    expect(fromPnlOnly!.realizedPnlPaise).toBe(-45_000);
+
+    const sampleTrade: TradeEntry = {
+      id: 't-local',
+      date: '2026-12-07',
+      instrument: 'crypto',
+      symbol: 'BTCUSD',
+      side: 'sell',
+      quantity: 1,
+      entryPricePaise: 1_000_000,
+      exitPricePaise: 900_000,
+      chargesPaise: 500,
+      realizedPnlPaise: 99_500,
+      tag: 'intraday',
+      notes: 'Clean setup',
+      createdAt: '2026-12-07T10:00:00Z',
+    };
+
+    const props = buildNotionPagePropertiesForTrade(sampleTrade, {
+      Ticker: { id: 'title', name: 'Ticker', type: 'title' },
+      'P&L': { id: 'pnl', name: 'P&L', type: 'number' },
+      Date: { id: 'dt', name: 'Date', type: 'date' },
+    });
+
+    expect(Object.keys(props).sort()).toEqual(['Date', 'P&L', 'Ticker']);
+    expect(props['P&L']).toEqual({ number: 995 });
+  });
+});

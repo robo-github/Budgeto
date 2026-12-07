@@ -3,6 +3,14 @@ import { Platform } from 'react-native';
 
 const TOKEN_KEY = 'budgeto.auth.token.v1';
 const API_URL_KEY = 'budgeto.auth.apiUrl.v1';
+const NOTION_CONFIG_KEY = 'budgeto.notion.journal.v1';
+
+export interface StoredNotionConfig {
+  token: string;
+  databaseId: string;
+  databaseTitle?: string;
+  autoSync: boolean;
+}
 
 export async function getStoredAuthToken(): Promise<string | null> {
   try {
@@ -64,6 +72,52 @@ export async function setStoredApiUrl(url: string | null): Promise<void> {
       await SecureStore.setItemAsync(API_URL_KEY, url);
     } else {
       await SecureStore.deleteItemAsync(API_URL_KEY);
+    }
+  } catch {
+    // Ignore storage errors cleanly
+  }
+}
+
+export async function getStoredNotionConfig(): Promise<StoredNotionConfig | null> {
+  try {
+    let raw: string | null = null;
+    if (Platform.OS === 'web') {
+      if (typeof localStorage !== 'undefined') {
+        raw = localStorage.getItem(NOTION_CONFIG_KEY);
+      }
+    } else {
+      raw = await SecureStore.getItemAsync(NOTION_CONFIG_KEY);
+    }
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredNotionConfig>;
+    if (!parsed.token || !parsed.databaseId) return null;
+    return {
+      token: String(parsed.token),
+      databaseId: String(parsed.databaseId),
+      databaseTitle: parsed.databaseTitle ? String(parsed.databaseTitle) : undefined,
+      autoSync: Boolean(parsed.autoSync),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function setStoredNotionConfig(
+  config: StoredNotionConfig | null
+): Promise<void> {
+  try {
+    const serialized = config ? JSON.stringify(config) : null;
+    if (Platform.OS === 'web') {
+      if (typeof localStorage !== 'undefined') {
+        if (serialized) localStorage.setItem(NOTION_CONFIG_KEY, serialized);
+        else localStorage.removeItem(NOTION_CONFIG_KEY);
+      }
+      return;
+    }
+    if (serialized) {
+      await SecureStore.setItemAsync(NOTION_CONFIG_KEY, serialized);
+    } else {
+      await SecureStore.deleteItemAsync(NOTION_CONFIG_KEY);
     }
   } catch {
     // Ignore storage errors cleanly
