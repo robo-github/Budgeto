@@ -44,6 +44,7 @@ export default function CloudAccountScreen() {
 
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
+  const apiBaseUrl = useAuthStore((s) => s.apiBaseUrl);
   const lastSyncedAt = useAuthStore((s) => s.lastSyncedAt);
   const authBusy = useAuthStore((s) => s.authBusy);
   const authError = useAuthStore((s) => s.authError);
@@ -135,6 +136,12 @@ export default function CloudAccountScreen() {
     },
     [pullCloudToLocal, pushLocalToCloud, router, updateOnboardingDraft, updateSettings]
   );
+
+  // Pre-warm Render backend silently while the user completes Google / Email sign-in
+  useEffect(() => {
+    if (!apiBaseUrl) return;
+    fetch(`${apiBaseUrl}/health`).catch(() => {});
+  }, [apiBaseUrl]);
 
   useEffect(() => {
     if (googleResponse?.type !== 'success') return;

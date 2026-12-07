@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { create } from 'zustand';
 
 import {
@@ -56,7 +57,17 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       getStoredAuthToken(),
       getStoredApiUrl(),
     ]);
-    const effectiveUrl = API_CONFIG.defaultBackendUrl || storedUrl || '';
+    const isStaleLocalhostOnPhone =
+      Platform.OS !== 'web' &&
+      Boolean(storedUrl) &&
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(storedUrl ?? '');
+    if (isStaleLocalhostOnPhone) {
+      await setStoredApiUrl(null);
+    }
+    const effectiveUrl =
+      API_CONFIG.defaultBackendUrl ||
+      (isStaleLocalhostOnPhone ? '' : storedUrl) ||
+      '';
 
     if (!storedToken || !effectiveUrl) {
       set({

@@ -88,52 +88,78 @@ async function requestJson<T>(params: {
     };
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), API_CONFIG.timeoutMs);
+  const maxAttempts = 2;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(),
+      API_CONFIG.backendTimeoutMs
+    );
 
-  try {
-    const headers: Record<string, string> = {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-    };
-    if (params.token) {
-      headers.Authorization = `Bearer ${params.token}`;
+    try {
+      const headers: Record<string, string> = {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      };
+      if (params.token) {
+        headers.Authorization = `Bearer ${params.token}`;
+      }
+
+      const resp = await fetch(`${base}${params.path}`, {
+        method: params.method ?? 'GET',
+        headers,
+        body: params.body !== undefined ? JSON.stringify(params.body) : undefined,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      // Render free tier can briefly return 502/503 while waking up
+      if (
+        attempt < maxAttempts &&
+        (resp.status === 502 || resp.status === 503 || resp.status === 504)
+      ) {
+        await new Promise((r) => setTimeout(r, 2_000));
+        continue;
+      }
+
+      const json: unknown = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        const errObj =
+          typeof json === 'object' && json !== null && 'error' in json
+            ? String((json as { error: unknown }).error)
+            : `Request failed (HTTP ${resp.status})`;
+        return { ok: false, error: errObj, statusCode: resp.status };
+      }
+
+      const parsed = params.schema.safeParse(json);
+      if (!parsed.success) {
+        return { ok: false, error: 'Unexpected response format from server.' };
+      }
+      return { ok: true, data: parsed.data };
+    } catch (err) {
+      clearTimeout(timer);
+      const isAbort =
+        err instanceof Error &&
+        (err.name === 'AbortError' || err.message.toLowerCase().includes('abort'));
+
+      if (attempt < maxAttempts && !isAbort) {
+        await new Promise((r) => setTimeout(r, 2_000));
+        continue;
+      }
+
+      return {
+        ok: false,
+        error: isAbort
+          ? 'Server took too long to wake up. Please tap again in a moment.'
+          : `Cannot reach server (${base}). Check your internet connection.`,
+      };
     }
-
-    const resp = await fetch(`${base}${params.path}`, {
-      method: params.method ?? 'GET',
-      headers,
-      body: params.body !== undefined ? JSON.stringify(params.body) : undefined,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    const json: unknown = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      const errObj =
-        typeof json === 'object' && json !== null && 'error' in json
-          ? String((json as { error: unknown }).error)
-          : `Request failed (HTTP ${resp.status})`;
-      return { ok: false, error: errObj, statusCode: resp.status };
-    }
-
-    const parsed = params.schema.safeParse(json);
-    if (!parsed.success) {
-      return { ok: false, error: 'Unexpected response format from server.' };
-    }
-    return { ok: true, data: parsed.data };
-  } catch (err) {
-    clearTimeout(timer);
-    const isAbort =
-      err instanceof Error &&
-      (err.name === 'AbortError' || err.message.toLowerCase().includes('abort'));
-    return {
-      ok: false,
-      error: isAbort
-        ? 'Server request timed out. Check that your server is running and reachable.'
-        : 'Cannot reach server. Check your URL or network connection.',
-    };
   }
+
+  return {
+    ok: false,
+    error: `Cannot reach server (${base}). Check your internet connection.`,
+  };
 }
 
 export async function registerWithEmail(params: {
