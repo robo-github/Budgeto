@@ -248,7 +248,15 @@ export default function OnboardingIncomeScreen() {
 
             <Card style={{ marginTop: spacing.lg }}>
               <Text style={[typography.caption, { color: colors.muted }]}>
-                MONEY WE HAVE ON HAND RIGHT NOW (OPTIONAL)
+                MONEY / SAVINGS ON HAND RIGHT NOW (OPTIONAL)
+              </Text>
+              <Text
+                style={[
+                  typography.caption,
+                  { color: colors.muted, marginTop: 2 },
+                ]}
+              >
+                Include bank balance or extra savings funds you will use for EMIs & this month’s ratio.
               </Text>
               <View
                 style={[
@@ -375,9 +383,21 @@ export default function OnboardingIncomeScreen() {
                 onChange={setIncomeType}
                 options={[
                   { label: 'Fixed salary', value: 'fixed' },
-                  { label: 'Irregular / Freelance', value: 'irregular' },
+                  { label: 'Irregular / Variable', value: 'irregular' },
                 ]}
               />
+              {incomeType === 'irregular' ? (
+                <Text
+                  style={[
+                    typography.caption,
+                    { color: colors.muted, marginTop: spacing.sm },
+                  ]}
+                >
+                  Income changes each month? Enter your safe minimum/average
+                  here — anytime you earn more or less, tap Add money with the
+                  exact amount received.
+                </Text>
+              ) : null}
             </Card>
 
             {/* Optional extra income streams */}

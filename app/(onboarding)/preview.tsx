@@ -13,7 +13,7 @@ import {
   ToggleRow,
 } from '@/components';
 import { OnboardingHeader } from '@/features/onboarding/OnboardingHeader';
-import { calculateSplit } from '@/lib/calculations';
+import { calculateSmartSplit } from '@/lib/calculations';
 import { formatCurrency } from '@/lib/formatters';
 import { useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
@@ -29,12 +29,34 @@ export default function OnboardingPreviewScreen() {
 
   const [recordInitial, setRecordInitial] = useState(draft.recordInitialIncome);
 
-  const split = useMemo(
-    () => calculateSplit(draft.monthlyIncomePaise, draft.splitRatio),
-    [draft.monthlyIncomePaise, draft.splitRatio]
+  const cashOnHandPaise = Math.max(0, draft.cashOnHandPaise ?? 0);
+  const monthlyIncomePaise = Math.max(0, draft.monthlyIncomePaise ?? 0);
+  const fixedNeedsPaise = useMemo(
+    () => draft.fixedExpenses.reduce((sum, e) => sum + e.amountPaise, 0),
+    [draft.fixedExpenses]
+  );
+  const emiTotalPaise = useMemo(
+    () => draft.onboardingLoans.reduce((sum, l) => sum + l.emiPaise, 0),
+    [draft.onboardingLoans]
   );
 
-  const formattedIncome = formatCurrency(draft.monthlyIncomePaise);
+  const totalPreviewFundsPaise =
+    cashOnHandPaise + (recordInitial ? monthlyIncomePaise : 0) ||
+    monthlyIncomePaise;
+
+  const split = useMemo(
+    () =>
+      calculateSmartSplit({
+        amountPaise: totalPreviewFundsPaise,
+        ratio: draft.splitRatio,
+        emisDueRemainingPaise: emiTotalPaise,
+        needsTargetRemainingPaise: fixedNeedsPaise,
+      }),
+    [totalPreviewFundsPaise, draft.splitRatio, emiTotalPaise, fixedNeedsPaise]
+  );
+
+  const formattedTotalFunds = formatCurrency(totalPreviewFundsPaise);
+  const emisShortfallPaise = Math.max(0, emiTotalPaise - split.emisPaise);
 
   const handleFinish = async () => {
     updateDraft({ recordInitialIncome: recordInitial });
@@ -47,10 +69,28 @@ export default function OnboardingPreviewScreen() {
   };
 
   const rows = [
+    ...(emiTotalPaise > 0
+      ? [
+          {
+            id: 'emis',
+            name: 'EMIs & Loans (Protected 1st)',
+            subtitle:
+              emisShortfallPaise > 0
+                ? `${formatCurrency(emisShortfallPaise)} still needed from extra savings/income`
+                : 'Fully covered before Needs/Wants',
+            amountPaise: split.emisPaise,
+            color: colors.emis,
+            icon: 'credit-card',
+          },
+        ]
+      : []),
     {
       id: 'needs',
       name: 'Needs',
-      percent: draft.splitRatio.needs,
+      subtitle:
+        emiTotalPaise > 0 || fixedNeedsPaise > 0
+          ? 'Essentials + ratio share'
+          : `${draft.splitRatio.needs}% of funds`,
       amountPaise: split.needsPaise,
       color: colors.needs,
       icon: 'home',
@@ -58,7 +98,7 @@ export default function OnboardingPreviewScreen() {
     {
       id: 'wants',
       name: 'Wants',
-      percent: draft.splitRatio.wants,
+      subtitle: `${draft.splitRatio.wants}% ratio share of remaining`,
       amountPaise: split.wantsPaise,
       color: colors.wants,
       icon: 'sparkles',
@@ -66,12 +106,14 @@ export default function OnboardingPreviewScreen() {
     {
       id: 'savings',
       name: 'Savings & Investing',
-      percent: draft.splitRatio.savings,
+      subtitle: `${draft.splitRatio.savings}% ratio share of remaining`,
       amountPaise: split.savingsPaise,
       color: colors.savings,
       icon: 'piggy-bank',
     },
   ];
+
+  const nonZeroSlices = rows.filter((r) => r.amountPaise > 0);
 
   return (
     <SafeAreaView
@@ -89,7 +131,7 @@ export default function OnboardingPreviewScreen() {
       >
         <View>
           <Text style={[typography.title, { color: colors.text }]}>
-            Your {formattedIncome} will be split like this
+            Your {formattedTotalFunds} will be split like this
           </Text>
           <Text
             style={[
@@ -97,21 +139,50 @@ export default function OnboardingPreviewScreen() {
               { color: colors.muted, marginTop: spacing.xs },
             ]}
           >
-            You can always adjust your ratio later in Settings.
+            {cashOnHandPaise > 0
+              ? `Includes ${formatCurrency(cashOnHandPaise)} money/savings on hand${
+                  recordInitial ? ` + ${formatCurrency(monthlyIncomePaise)} income` : ''
+                }.`
+              : 'EMIs & fixed bills are reserved first; remaining funds follow your ratio.'}
           </Text>
 
-          <Card style={{ marginTop: spacing.xl, alignItems: 'center' }}>
+          {emisShortfallPaise > 0 ? (
+            <Card
+              style={{
+                marginTop: spacing.md,
+                backgroundColor: colors.warningSoft,
+                borderColor: colors.warning,
+                borderWidth: 1,
+              }}
+            >
+              <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                EMIs exceed current funds by {formatCurrency(emisShortfallPaise)}
+              </Text>
+              <Text
+                style={[
+                  typography.caption,
+                  { color: colors.muted, marginTop: 4 },
+                ]}
+              >
+                All {formattedTotalFunds} goes straight to EMIs first. Add your
+                savings/salary buffer in Starting Money on Step 1 or via Add Money
+                on Home anytime to cover the rest.
+              </Text>
+            </Card>
+          ) : null}
+
+          <Card style={{ marginTop: spacing.lg, alignItems: 'center' }}>
             <DonutChart
               size={200}
               strokeWidth={24}
-              slices={rows.map((r) => ({
+              slices={(nonZeroSlices.length > 0 ? nonZeroSlices : rows).map((r) => ({
                 id: r.id,
                 label: r.name,
                 value: r.amountPaise,
                 color: r.color,
               }))}
-              centerTitle={formattedIncome}
-              centerSubtitle="Monthly split"
+              centerTitle={formattedTotalFunds}
+              centerSubtitle="Smart split"
             />
           </Card>
 
@@ -124,7 +195,7 @@ export default function OnboardingPreviewScreen() {
                     {row.name}
                   </Text>
                   <Text style={[typography.caption, { color: colors.muted }]}>
-                    {row.percent}% of income
+                    {row.subtitle}
                   </Text>
                 </View>
                 <AmountText
@@ -139,7 +210,7 @@ export default function OnboardingPreviewScreen() {
           <Card style={{ marginTop: spacing.lg }}>
             <ToggleRow
               title="Add this as this month’s income"
-              subtitle="Starts your month with your buckets funded right away"
+              subtitle="Turn off if your income changes weekly and you want to log inflows one by one"
               value={recordInitial}
               onValueChange={setRecordInitial}
             />
@@ -168,4 +239,3 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
 });
-

@@ -132,5 +132,12 @@ describe('Income split, smart split order, and EMI funding status', () => {
     expect(suggestion).not.toBeNull();
     expect(suggestion!.needsPercent).toBe(63);
     expect(suggestion!.ratio.needs).toBe(65);
+
+    // When EMIs (₹18k) > monthly income (₹15k) but cash/savings on hand (₹10k) bridges it -> 72% of ₹25k -> 75/15/10 or 75/15/10
+    const combinedSuggestion = suggestSmartRatio(1_500_000, 1_800_000, 1_000_000);
+    expect(combinedSuggestion).not.toBeNull();
+    expect(combinedSuggestion!.needsPercent).toBe(72);
+    expect(combinedSuggestion!.ratio.needs).toBe(75);
+    expect(combinedSuggestion!.reason).toContain('starting savings');
   });
 });

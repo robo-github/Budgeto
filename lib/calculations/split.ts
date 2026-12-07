@@ -303,13 +303,16 @@ export function calculateNeedsPercentage(
  */
 export function suggestSmartRatio(
   incomePaise: number,
-  fixedNeedsPaise: number
+  fixedNeedsPaise: number,
+  cashOnHandPaise = 0
 ): SmartRatioSuggestion | null {
-  if (incomePaise <= 0 || fixedNeedsPaise <= 0) {
+  const effectiveFundsPaise =
+    Math.max(0, incomePaise) + Math.max(0, cashOnHandPaise);
+  if (effectiveFundsPaise <= 0 || fixedNeedsPaise <= 0) {
     return null;
   }
 
-  const rawPercent = (fixedNeedsPaise / incomePaise) * 100;
+  const rawPercent = (fixedNeedsPaise / effectiveFundsPaise) * 100;
   if (rawPercent <= 50) {
     return null;
   }
@@ -331,6 +334,15 @@ export function suggestSmartRatio(
   }
   const suggestedWants = Math.max(0, leftover - suggestedSavings);
 
+  let reason: string;
+  if (fixedNeedsPaise > effectiveFundsPaise) {
+    reason = `Your EMIs & fixed bills (${formatCurrency(fixedNeedsPaise)}) are higher than your current ${formatCurrency(effectiveFundsPaise)} funds. Use ${suggestedNeeds}/${suggestedWants}/${suggestedSavings} — Smart Split protects EMIs first and splits any extra savings or extra income you add.`;
+  } else if (cashOnHandPaise > 0 && fixedNeedsPaise > incomePaise) {
+    reason = `With your starting savings (${formatCurrency(cashOnHandPaise)}) + income (${formatCurrency(incomePaise)}), essentials are ${needsPercent}% of ${formatCurrency(effectiveFundsPaise)}. A ${suggestedNeeds}/${suggestedWants}/${suggestedSavings} split protects EMIs first while saving ${suggestedSavings}%.`;
+  } else {
+    reason = `Your fixed essentials are already ${needsPercent}% of your available funds, so giving Needs ${suggestedNeeds}% keeps your budget realistic while protecting ${suggestedSavings}% for savings.`;
+  }
+
   return {
     ratio: {
       needs: suggestedNeeds,
@@ -338,6 +350,6 @@ export function suggestSmartRatio(
       savings: suggestedSavings,
     },
     needsPercent,
-    reason: `Your fixed essentials are already ${needsPercent}% of your income, so giving Needs ${suggestedNeeds}% keeps your budget realistic while protecting ${suggestedSavings}% for savings.`,
+    reason,
   };
 }

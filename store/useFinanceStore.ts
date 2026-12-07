@@ -426,20 +426,27 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
         0
       );
 
+      let fundedEmisSoFar = 0;
+      let fundedNeedsSoFar = 0;
+
       if (onboardingDraft.cashOnHandPaise > 0) {
+        const cashSplit = calculateSmartSplit({
+          amountPaise: onboardingDraft.cashOnHandPaise,
+          ratio: onboardingDraft.splitRatio,
+          emisDueRemainingPaise: emiTotalPaise,
+          needsTargetRemainingPaise: fixedTotalPaise,
+        });
+        fundedEmisSoFar += cashSplit.emisPaise;
+        fundedNeedsSoFar += cashSplit.needsPaise;
+
         const cashEntry: IncomeEntry = {
           id: `inc-cash-${Date.now()}`,
           amountPaise: onboardingDraft.cashOnHandPaise,
           source: 'other',
           isStable: false,
           date: today,
-          note: 'Starting money on hand',
-          splitSnapshot: calculateSmartSplit({
-            amountPaise: onboardingDraft.cashOnHandPaise,
-            ratio: onboardingDraft.splitRatio,
-            emisDueRemainingPaise: emiTotalPaise,
-            needsTargetRemainingPaise: fixedTotalPaise,
-          }),
+          note: 'Starting money & savings on hand',
+          splitSnapshot: cashSplit,
           createdAt: new Date().toISOString(),
         };
         await repo.addIncome(cashEntry);
@@ -460,8 +467,8 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
           splitSnapshot: calculateSmartSplit({
             amountPaise: onboardingDraft.monthlyIncomePaise,
             ratio: onboardingDraft.splitRatio,
-            emisDueRemainingPaise: emiTotalPaise,
-            needsTargetRemainingPaise: fixedTotalPaise,
+            emisDueRemainingPaise: Math.max(0, emiTotalPaise - fundedEmisSoFar),
+            needsTargetRemainingPaise: Math.max(0, fixedTotalPaise - fundedNeedsSoFar),
           }),
           createdAt: new Date().toISOString(),
         };

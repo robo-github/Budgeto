@@ -48,8 +48,13 @@ export default function OnboardingMethodScreen() {
   );
 
   const smartSuggestion = useMemo(
-    () => suggestSmartRatio(draft.monthlyIncomePaise, fixedTotalPaise),
-    [draft.monthlyIncomePaise, fixedTotalPaise]
+    () =>
+      suggestSmartRatio(
+        draft.monthlyIncomePaise,
+        fixedTotalPaise,
+        draft.cashOnHandPaise
+      ),
+    [draft.monthlyIncomePaise, fixedTotalPaise, draft.cashOnHandPaise]
   );
 
   const selectPreset = (presetId: '50-30-20' | '60-20-20' | '70-20-10', nextRatio: SplitRatio) => {
