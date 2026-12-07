@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { CreditCard, Plus, Trash2 } from 'lucide-react-native';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -24,6 +24,7 @@ import {
   formatIndianIntegerString,
   paiseToRupees,
   parseRupeeInputToPaise,
+  resolveChipPresetText,
   toISODateString,
 } from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
@@ -55,6 +56,16 @@ const LOAN_TYPE_CHIPS: { label: string; value: LoanType }[] = [
   { label: 'Other', value: 'other' },
 ];
 
+const ONBOARDING_LOAN_PRESETS: Partial<Record<LoanType, string>> = {
+  home: 'Home Loan',
+  vehicle: 'Bike / Car Loan',
+  mobile: 'Mobile EMI',
+  personal: 'Personal Loan',
+  education: 'Education Loan',
+  credit_card: 'Credit Card EMI',
+  other: '',
+};
+
 export default function OnboardingExpensesScreen() {
   const router = useRouter();
   const { colors, typography, tabularNums, spacing, radii, minTouchTarget } =
@@ -73,7 +84,7 @@ export default function OnboardingExpensesScreen() {
   const [loanDueMonth, setLoanDueMonth] = useState<number>(
     () => new Date().getMonth() + 1
   );
-  const [loanName, setLoanName] = useState('');
+  const [loanName, setLoanName] = useState('Home Loan');
   const [loanEmi, setLoanEmi] = useState('');
   const [loanDueDay, setLoanDueDay] = useState('5');
 
@@ -98,14 +109,14 @@ export default function OnboardingExpensesScreen() {
     needsPercent > 75
       ? colors.danger
       : needsPercent > 50
-      ? colors.warning
-      : colors.success;
+        ? colors.warning
+        : colors.success;
   const statusBg =
     needsPercent > 75
       ? colors.dangerSoft
       : needsPercent > 50
-      ? colors.warningSoft
-      : colors.successSoft;
+        ? colors.warningSoft
+        : colors.successSoft;
 
   const updateItemAmount = (id: string, text: string) => {
     const cleaned = text.replace(/[^0-9.]/g, '');
@@ -166,7 +177,7 @@ export default function OnboardingExpensesScreen() {
     };
 
     setLoans((prev) => [...prev, newLoan]);
-    setLoanName('');
+    setLoanName(ONBOARDING_LOAN_PRESETS[loanType] ?? '');
     setLoanEmi('');
   };
 
@@ -378,7 +389,16 @@ export default function OnboardingExpensesScreen() {
                   label={lt.label}
                   selected={loanType === lt.value}
                   accentColor={colors.emis}
-                  onPress={() => setLoanType(lt.value)}
+                  onPress={() => {
+                    setLoanType(lt.value);
+                    setLoanName((prev) =>
+                      resolveChipPresetText({
+                        currentText: prev,
+                        selectedKey: lt.value,
+                        presetLabels: ONBOARDING_LOAN_PRESETS,
+                      })
+                    );
+                  }}
                 />
               ))}
             </View>

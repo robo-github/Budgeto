@@ -14,6 +14,7 @@ import {
   formatIndianIntegerString,
   paiseToRupees,
   parseRupeeInputToPaise,
+  resolveChipPresetText,
   toISODateString,
   toMonthKey,
 } from '@/lib/formatters';
@@ -34,6 +35,13 @@ const SOURCES: { label: string; value: IncomeSource }[] = [
   { label: 'Gift', value: 'gift' },
   { label: 'Other', value: 'other' },
 ];
+const SOURCE_PRESET_NOTES: Partial<Record<IncomeSource, string>> = {
+  salary: 'Salary',
+  freelance: 'Freelance',
+  rental: 'Rental',
+  gift: 'Gift',
+  other: '',
+};
 
 const QUICK_AMOUNTS = [1000, 5000, 15000, 50000];
 
@@ -58,7 +66,7 @@ export function AddIncomeSheet({
     undefined
   );
   const [date, setDate] = useState(today);
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState('Salary');
   const [applyTax, setApplyTax] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -123,7 +131,7 @@ export function AddIncomeSheet({
       });
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setRawAmount('');
-      setNote('');
+      setNote(SOURCE_PRESET_NOTES[source] ?? '');
       setSelectedStreamId(undefined);
       setError(null);
       onSaved?.(paise);
@@ -250,6 +258,13 @@ export function AddIncomeSheet({
             onPress={() => {
               setSource(s.value);
               setSelectedStreamId(undefined);
+              setNote((prev) =>
+                resolveChipPresetText({
+                  currentText: prev,
+                  selectedKey: s.value,
+                  presetLabels: SOURCE_PRESET_NOTES,
+                })
+              );
             }}
           />
         ))}

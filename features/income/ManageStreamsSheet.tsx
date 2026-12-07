@@ -4,7 +4,11 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 
 import { BottomSheet, Button, Chip, IconBadge } from '@/components';
-import { formatCurrency, parseRupeeInputToPaise } from '@/lib/formatters';
+import {
+  formatCurrency,
+  parseRupeeInputToPaise,
+  resolveChipPresetText,
+} from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import { IncomeStreamType } from '@/types';
@@ -21,6 +25,12 @@ const STREAM_TYPES: { label: string; value: IncomeStreamType }[] = [
   { label: 'Rental', value: 'rental' },
   { label: 'Other', value: 'other' },
 ];
+const STREAM_PRESETS: Partial<Record<IncomeStreamType, string>> = {
+  salary: 'Fixed Salary',
+  freelance: 'Freelance',
+  rental: 'Rental',
+  other: '',
+};
 
 export function ManageStreamsSheet({
   visible,
@@ -36,7 +46,7 @@ export function ManageStreamsSheet({
   const deleteIncomeStream = useFinanceStore((s) => s.deleteIncomeStream);
 
   const [type, setType] = useState<IncomeStreamType>('salary');
-  const [name, setName] = useState('');
+  const [name, setName] = useState('Fixed Salary');
   const [amount, setAmount] = useState('');
   const [creditDay, setCreditDay] = useState('1');
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +74,7 @@ export function ManageStreamsSheet({
       creditDayOfMonth: isScheduledFixed ? dayNum : undefined,
     });
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setName('');
+    setName(STREAM_PRESETS[type] ?? '');
     setAmount('');
     setError(null);
     onAdded?.(name.trim());
@@ -153,6 +163,13 @@ export function ManageStreamsSheet({
             selected={type === t.value}
             onPress={() => {
               setType(t.value);
+              setName((prev) =>
+                resolveChipPresetText({
+                  currentText: prev,
+                  selectedKey: t.value,
+                  presetLabels: STREAM_PRESETS,
+                })
+              );
               setError(null);
             }}
           />
@@ -178,8 +195,6 @@ export function ManageStreamsSheet({
             ? 'e.g. Main Job Salary'
             : type === 'freelance'
             ? 'e.g. Design Retainer'
-            : type === 'gig'
-            ? 'e.g. Swiggy / Zepto'
             : type === 'rental'
             ? 'e.g. Room Rent Income'
             : 'e.g. Side Income'

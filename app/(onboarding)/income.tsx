@@ -25,6 +25,7 @@ import {
   formatIndianIntegerString,
   paiseToRupees,
   parseRupeeInputToPaise,
+  resolveChipPresetText,
 } from '@/lib/formatters';
 import { useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
@@ -38,6 +39,12 @@ const EXTRA_STREAM_TYPES: { label: string; value: IncomeStreamType }[] = [
   { label: 'Rental', value: 'rental' },
   { label: 'Other', value: 'other' },
 ];
+const STREAM_PRESET_NAMES: Partial<Record<IncomeStreamType, string>> = {
+  salary: 'Salary',
+  freelance: 'Freelance',
+  rental: 'Rental',
+  other: '',
+};
 
 export default function OnboardingIncomeScreen() {
   const router = useRouter();
@@ -140,7 +147,12 @@ export default function OnboardingIncomeScreen() {
     let finalStreams = streams;
     const pendingName = extraName.trim();
     const pendingAmtRaw = extraAmount.trim();
-    if (pendingName || pendingAmtRaw) {
+    const isAutoPresetOnly =
+      !pendingAmtRaw &&
+      Object.values(STREAM_PRESET_NAMES).some(
+        (label) => label && label.toLowerCase() === pendingName.toLowerCase()
+      );
+    if ((pendingName && !isAutoPresetOnly) || pendingAmtRaw) {
       const pendingAmtPaise = parseRupeeInputToPaise(pendingAmtRaw);
       if (!pendingName || pendingAmtPaise === null || pendingAmtPaise <= 0) {
         setExtraError(
@@ -435,6 +447,13 @@ export default function OnboardingIncomeScreen() {
                     selected={extraType === t.value}
                     onPress={() => {
                       setExtraType(t.value);
+                      setExtraName((prev) =>
+                        resolveChipPresetText({
+                          currentText: prev,
+                          selectedKey: t.value,
+                          presetLabels: STREAM_PRESET_NAMES,
+                        })
+                      );
                       setExtraError(null);
                     }}
                   />
@@ -447,10 +466,9 @@ export default function OnboardingIncomeScreen() {
                   { color: colors.primary, marginBottom: spacing.xs },
                 ]}
               >
-                {`${
-                  EXTRA_STREAM_TYPES.find((t) => t.value === extraType)?.label ??
+                {`${EXTRA_STREAM_TYPES.find((t) => t.value === extraType)?.label ??
                   'Extra'
-                } details — enter name & ₹/mo amount`}
+                  } details — enter name & ₹/mo amount`}
               </Text>
 
               <View style={styles.customRow}>

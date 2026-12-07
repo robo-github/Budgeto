@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 
 import {
@@ -18,6 +18,7 @@ import {
 import {
   paiseToRupees,
   parseRupeeInputToPaise,
+  resolveChipPresetText,
   toISODateString,
 } from '@/lib/formatters';
 import { useFinanceStore } from '@/store';
@@ -57,6 +58,17 @@ const LOAN_TYPES: { label: string; value: LoanType }[] = [
   { label: 'Other', value: 'other' },
 ];
 
+const LOAN_PRESET_NAMES: Partial<Record<LoanType, string>> = {
+  home: 'Home Loan',
+  vehicle: 'Vehicle Loan',
+  mobile: 'Mobile EMI',
+  personal: 'Personal Loan',
+  education: 'Education Loan',
+  credit_card: 'Credit Card EMI',
+  course: 'Course EMI',
+  other: '',
+};
+
 export function AddLoanSheet({
   visible,
   onClose,
@@ -66,9 +78,9 @@ export function AddLoanSheet({
   const { colors, typography, tabularNums, spacing, radii } = useAppTheme();
   const upsertLoan = useFinanceStore((s) => s.upsertLoan);
 
-  const [name, setName] = useState('');
+  const [name, setName] = useState('Home Loan');
   const [lender, setLender] = useState('');
-  const [type, setType] = useState<LoanType>('personal');
+  const [type, setType] = useState<LoanType>('home');
   const [principal, setPrincipal] = useState('');
   const [zeroInterest, setZeroInterest] = useState(false);
   const [rate, setRate] = useState('12');
@@ -111,9 +123,9 @@ export function AddLoanSheet({
       );
       setError(null);
     } else {
-      setName('');
+      setName('Home Loan');
       setLender('');
-      setType('personal');
+      setType('home');
       setPrincipal('');
       setZeroInterest(false);
       setRate('12');
@@ -221,6 +233,15 @@ export function AddLoanSheet({
             selected={type === lt.value}
             onPress={() => {
               setType(lt.value);
+              if (!editingLoan) {
+                setName((prev) =>
+                  resolveChipPresetText({
+                    currentText: prev,
+                    selectedKey: lt.value,
+                    presetLabels: LOAN_PRESET_NAMES,
+                  })
+                );
+              }
               if (
                 lt.value === 'credit_card' ||
                 lt.value === 'course' ||
@@ -542,9 +563,8 @@ export function AddLoanSheet({
         <View style={styles.previewRow}>
           <Text style={[typography.caption, { color: colors.emis }]}>
             {cadence === 'yearly'
-              ? `YEARLY EMI • ${dueDay || 5} ${
-                  MONTHS_SHORT.find((m) => m.value === dueMonth)?.label ?? 'Jan'
-                }`
+              ? `YEARLY EMI • ${dueDay || 5} ${MONTHS_SHORT.find((m) => m.value === dueMonth)?.label ?? 'Jan'
+              }`
               : `MONTHLY EMI • DAY ${dueDay || 5} EVERY MONTH`}
           </Text>
           <AmountText

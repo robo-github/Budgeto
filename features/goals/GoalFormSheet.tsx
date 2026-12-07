@@ -15,6 +15,7 @@ import { calculateInflationAdjustedGoal } from '@/lib/calculations';
 import {
   paiseToRupees,
   parseRupeeInputToPaise,
+  resolveChipPresetText,
   toISODateString,
 } from '@/lib/formatters';
 import { AppIcon } from '@/lib/icons';
@@ -42,6 +43,19 @@ const GOAL_ICONS = [
   'heart-pulse',
   'gift',
 ] as const;
+
+const GOAL_ICON_PRESET_NAMES: Partial<Record<(typeof GOAL_ICONS)[number], string>> = {
+  target: '',
+  'shield-check': 'Emergency Fund',
+  laptop: 'Laptop',
+  plane: 'Travel / Vacation',
+  car: 'Car / Bike',
+  home: 'Home',
+  'graduation-cap': 'Education',
+  smartphone: 'Mobile / Phone',
+  'heart-pulse': 'Health Fund',
+  gift: 'Gift',
+};
 
 const PRIORITIES: { label: string; value: GoalPriority }[] = [
   { label: 'High', value: 'high' },
@@ -243,7 +257,18 @@ export function GoalFormSheet({
               return (
                 <Pressable
                   key={item}
-                  onPress={() => setIcon(item)}
+                  onPress={() => {
+                    setIcon(item);
+                    if (!editingGoal) {
+                      setName((prev) =>
+                        resolveChipPresetText({
+                          currentText: prev,
+                          selectedKey: item,
+                          presetLabels: GOAL_ICON_PRESET_NAMES,
+                        })
+                      );
+                    }
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={`Select ${item} icon`}
                   style={[
