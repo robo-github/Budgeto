@@ -171,9 +171,14 @@ describe('Budgeto Phase 2 Backend helpers & security hardening', () => {
       const badSymRes = await fetch(`${base}/api/market/indices?symbols=AAPL;DROP`);
       expect(badSymRes.status).toBe(400);
 
-      // 7. Protected sync route requires bearer auth
+      // 7. Protected sync & account delete routes require bearer auth
       const syncRes = await fetch(`${base}/api/sync/snapshot`);
       expect(syncRes.status).toBe(401);
+
+      const delRes = await fetch(`${base}/api/auth/account`, {
+        method: 'DELETE',
+      });
+      expect(delRes.status).toBe(401);
 
       // 8. 404 hides stack traces
       const notFoundRes = await fetch(`${base}/does-not-exist`);

@@ -3,7 +3,9 @@ import { create } from 'zustand';
 
 import {
   API_CONFIG,
+  changeAccountPassword,
   CloudUser,
+  deleteCloudAccount,
   fetchCurrentUser,
   isSafeApiUrl,
   loginWithEmail,
@@ -36,6 +38,11 @@ interface AuthState {
   signInEmail: (email: string, password: string) => Promise<boolean>;
   signUpEmail: (name: string, email: string, password: string) => Promise<boolean>;
   signInGoogle: (idToken: string) => Promise<boolean>;
+  changePassword: (
+    currentPassword: string,
+    newPassword: string
+  ) => Promise<{ ok: boolean; error?: string }>;
+  deleteAccount: () => Promise<{ ok: boolean; error?: string }>;
   signOut: () => Promise<void>;
   pushLocalToCloud: () => Promise<{ ok: boolean; error?: string }>;
   pullCloudToLocal: () => Promise<{ ok: boolean; error?: string; hadData?: boolean }>;
@@ -187,6 +194,50 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       lastSyncedAt: null,
       authError: null,
     });
+  },
+
+  changePassword: async (currentPassword, newPassword) => {
+    const { apiBaseUrl, token } = get();
+    if (!token || !apiBaseUrl) {
+      return { ok: false, error: 'Sign in first before changing password' };
+    }
+    set({ authBusy: true });
+    const res = await changeAccountPassword({
+      baseUrl: apiBaseUrl,
+      token,
+      currentPassword,
+      newPassword,
+    });
+    set({ authBusy: false });
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    return { ok: true };
+  },
+
+  deleteAccount: async () => {
+    const { apiBaseUrl, token } = get();
+    if (!token || !apiBaseUrl) {
+      return { ok: false, error: 'Sign in first to delete your cloud account' };
+    }
+    set({ authBusy: true });
+    const res = await deleteCloudAccount({
+      baseUrl: apiBaseUrl,
+      token,
+    });
+    if (!res.ok) {
+      set({ authBusy: false });
+      return { ok: false, error: res.error };
+    }
+    await setStoredAuthToken(null);
+    set({
+      authBusy: false,
+      token: null,
+      user: null,
+      lastSyncedAt: null,
+      authError: null,
+    });
+    return { ok: true };
   },
 
   pushLocalToCloud: async () => {

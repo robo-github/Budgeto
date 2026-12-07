@@ -12,6 +12,7 @@ import {
   signAccessToken,
 } from '../middleware/auth';
 import { UserModel, IUser } from '../models/User';
+import { UserSnapshotModel } from '../models/UserSnapshot';
 import { asyncHandler } from '../utils/asyncHandler';
 
 const registerSchema = z.object({
@@ -247,6 +248,28 @@ export function createAuthRouter(env: ServerEnv): Router {
         return;
       }
       res.json({ user: sanitizeUser(user) });
+    })
+  );
+
+  router.delete(
+    '/account',
+    passwordResetRateLimiter,
+    requireAuth,
+    asyncHandler<AuthenticatedRequest>(async (req, res) => {
+      if (!req.userId) {
+        res.status(401).json({ error: 'Authentication required' });
+        return;
+      }
+      await UserSnapshotModel.deleteMany({ userId: req.userId });
+      const deleted = await UserModel.findByIdAndDelete(req.userId);
+      if (!deleted) {
+        res.status(404).json({ error: 'Account not found' });
+        return;
+      }
+      res.json({
+        ok: true,
+        message: 'Cloud account and synced data permanently deleted',
+      });
     })
   );
 

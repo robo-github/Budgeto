@@ -6,8 +6,10 @@ import {
   Cloud,
   CloudDownload,
   CloudUpload,
+  KeyRound,
   LogOut,
   ShieldCheck,
+  Trash2,
   UserCheck,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -25,6 +27,7 @@ import {
   Button,
   Card,
   Chip,
+  ConfirmDialog,
   LuxuryCanvas,
   SegmentedControl,
   Skeleton,
@@ -53,6 +56,8 @@ export default function CloudAccountScreen() {
   const signInEmail = useAuthStore((s) => s.signInEmail);
   const signUpEmail = useAuthStore((s) => s.signUpEmail);
   const signInGoogle = useAuthStore((s) => s.signInGoogle);
+  const changePassword = useAuthStore((s) => s.changePassword);
+  const deleteAccount = useAuthStore((s) => s.deleteAccount);
   const signOut = useAuthStore((s) => s.signOut);
   const pushLocalToCloud = useAuthStore((s) => s.pushLocalToCloud);
   const pullCloudToLocal = useAuthStore((s) => s.pullCloudToLocal);
@@ -68,6 +73,10 @@ export default function CloudAccountScreen() {
   const [name, setName] = useState(settings.userName || '');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showChangePassword, setShowChangePassword] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const hasGoogleConfig = Boolean(
@@ -337,6 +346,91 @@ export default function CloudAccountScreen() {
                   setToast('Signed out (local device data preserved)');
                 }}
               />
+              {user.authProvider !== 'google' ? (
+                <>
+                  <Button
+                    label={
+                      showChangePassword ? 'Hide Change Password' : 'Change Password'
+                    }
+                    variant="ghost"
+                    leftIcon={<KeyRound size={16} color={colors.muted} />}
+                    onPress={() => setShowChangePassword((prev) => !prev)}
+                  />
+                  {showChangePassword ? (
+                    <View
+                      style={{
+                        gap: spacing.sm,
+                        paddingTop: spacing.xs,
+                      }}
+                    >
+                      <TextInput
+                        value={currentPassword}
+                        onChangeText={setCurrentPassword}
+                        secureTextEntry
+                        placeholder="Current password"
+                        placeholderTextColor={colors.muted}
+                        style={[
+                          styles.input,
+                          typography.bodyMedium,
+                          {
+                            color: colors.text,
+                            borderColor: colors.border,
+                            backgroundColor: colors.surfaceElevated,
+                            borderRadius: radii.chip,
+                          },
+                        ]}
+                      />
+                      <TextInput
+                        value={newPassword}
+                        onChangeText={setNewPassword}
+                        secureTextEntry
+                        placeholder="New password (min 8 characters)"
+                        placeholderTextColor={colors.muted}
+                        style={[
+                          styles.input,
+                          typography.bodyMedium,
+                          {
+                            color: colors.text,
+                            borderColor: colors.border,
+                            backgroundColor: colors.surfaceElevated,
+                            borderRadius: radii.chip,
+                          },
+                        ]}
+                      />
+                      <Button
+                        label="Update Password"
+                        loading={authBusy}
+                        onPress={async () => {
+                          if (!currentPassword || newPassword.length < 8) {
+                            setToast(
+                              'Enter current password and a new 8+ character password'
+                            );
+                            return;
+                          }
+                          const res = await changePassword(
+                            currentPassword,
+                            newPassword
+                          );
+                          if (res.ok) {
+                            setCurrentPassword('');
+                            setNewPassword('');
+                            setShowChangePassword(false);
+                            setToast('Password updated successfully');
+                          } else {
+                            setToast(res.error ?? 'Could not update password');
+                          }
+                        }}
+                      />
+                    </View>
+                  ) : null}
+                </>
+              ) : null}
+              <Button
+                label="Delete Cloud Account"
+                variant="ghost"
+                leftIcon={<Trash2 size={16} color={colors.danger} />}
+                onPress={() => setDeleteDialogOpen(true)}
+              />
             </View>
           </Card>
         ) : (
@@ -373,11 +467,11 @@ export default function CloudAccountScreen() {
               <Text
                 style={[
                   typography.caption,
-                  { color: colors.warning, marginTop: 6, fontSize: 11 },
+                  { color: colors.muted, marginTop: 6, fontSize: 11 },
                 ]}
               >
-                Google Client IDs not set yet in root `.env` — follow the setup
-                steps to connect Google OAuth.
+                Google Sign-In is unavailable on this build. Sign in with Email
+                below.
               </Text>
             ) : null}
 
@@ -483,6 +577,24 @@ export default function CloudAccountScreen() {
         )}
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ConfirmDialog
+        visible={deleteDialogOpen}
+        title="Delete cloud account?"
+        message="This permanently removes your cloud login and synced backup from the server. Your offline data on this phone stays untouched."
+        confirmLabel="Delete Account"
+        destructive
+        onCancel={() => setDeleteDialogOpen(false)}
+        onConfirm={async () => {
+          setDeleteDialogOpen(false);
+          const res = await deleteAccount();
+          if (res.ok) {
+            setToast('Cloud account permanently deleted');
+          } else {
+            setToast(res.error ?? 'Could not delete cloud account');
+          }
+        }}
+      />
 
       <Snackbar
         visible={toast !== null}

@@ -11,11 +11,20 @@ async function bootstrap(): Promise<void> {
 
   const app = createApp(env);
   const server = app.listen(env.port, () => {
-    console.log(`[Budgeto API] Listening on http://localhost:${env.port}`);
+    console.log(`[Budgeto API] Listening on port ${env.port} (${env.nodeEnv ?? 'production'})`);
   });
+
+  // Prevent reverse-proxy 502s from idle keep-alive races
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+  server.requestTimeout = 30_000;
 
   const shutdown = (signal: string) => {
     console.log(`[Budgeto API] Received ${signal}, shutting down cleanly...`);
+    const forceTimer = setTimeout(() => {
+      process.exit(1);
+    }, 10_000);
+    forceTimer.unref();
     server.close(async () => {
       await disconnectMongo();
       process.exit(0);

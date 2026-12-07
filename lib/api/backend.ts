@@ -24,6 +24,11 @@ const meResponseSchema = z.object({
   user: cloudUserSchema,
 });
 
+const simpleOkSchema = z.object({
+  ok: z.boolean(),
+  message: z.string().optional(),
+});
+
 const syncPullResponseSchema = z.object({
   hasSnapshot: z.boolean(),
   snapshot: z.unknown().nullable(),
@@ -88,7 +93,7 @@ export function isSafeApiUrl(rawUrl: string): boolean {
 async function requestJson<T>(params: {
   baseUrl: string;
   path: string;
-  method?: 'GET' | 'POST' | 'PUT';
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   token?: string;
   body?: unknown;
   schema: z.ZodType<T>;
@@ -298,6 +303,38 @@ export async function pushCloudSnapshot(params: {
     token: params.token,
     body: params.snapshot,
     schema: syncPushResponseSchema,
+  });
+}
+
+export async function changeAccountPassword(params: {
+  baseUrl: string;
+  token: string;
+  currentPassword: string;
+  newPassword: string;
+}) {
+  return requestJson({
+    baseUrl: params.baseUrl,
+    path: '/api/auth/change-password',
+    method: 'POST',
+    token: params.token,
+    body: {
+      currentPassword: params.currentPassword,
+      newPassword: params.newPassword,
+    },
+    schema: simpleOkSchema,
+  });
+}
+
+export async function deleteCloudAccount(params: {
+  baseUrl: string;
+  token: string;
+}) {
+  return requestJson({
+    baseUrl: params.baseUrl,
+    path: '/api/auth/account',
+    method: 'DELETE',
+    token: params.token,
+    schema: simpleOkSchema,
   });
 }
 

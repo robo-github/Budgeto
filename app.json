@@ -9,7 +9,11 @@
     "userInterfaceStyle": "dark",
     "ios": {
       "bundleIdentifier": "com.anand.budgeto",
-      "buildNumber": "1"
+      "buildNumber": "1",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSFaceIDUsageDescription": "Budgeto uses Face ID or Touch ID to protect your wallet."
+      }
     },
     "android": {
       "package": "com.anand.budgeto",
