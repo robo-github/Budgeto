@@ -4,8 +4,12 @@ import { z } from 'zod';
 dotenv.config();
 
 const envSchema = z.object({
+  NODE_ENV: z
+    .enum(['development', 'production', 'test'])
+    .optional()
+    .default('production'),
   PORT: z.coerce.number().int().positive().default(4000),
-  CORS_ORIGIN: z.string().default('*'),
+  CORS_ORIGIN: z.string().optional().default(''),
   MONGODB_URI: z.string().optional().default(''),
   JWT_SECRET: z.string().optional().default(''),
   GOOGLE_WEB_CLIENT_ID: z.string().optional().default(''),
@@ -16,6 +20,7 @@ const envSchema = z.object({
 });
 
 export interface ServerEnv {
+  nodeEnv?: 'development' | 'production' | 'test';
   port: number;
   corsOrigin: string;
   mongodbUri: string;
@@ -36,6 +41,7 @@ export function loadEnv(): ServerEnv {
     .filter(Boolean);
 
   return {
+    nodeEnv: parsed.NODE_ENV,
     port: parsed.PORT,
     corsOrigin: parsed.CORS_ORIGIN,
     mongodbUri: parsed.MONGODB_URI.trim(),
@@ -59,6 +65,11 @@ export function assertStartupEnv(env: ServerEnv): void {
   if (!env.jwtSecret || env.jwtSecret.length < 16 || env.jwtSecret.startsWith('replace-')) {
     throw new Error(
       'Missing secure JWT_SECRET (min 16 characters) in server/.env.'
+    );
+  }
+  if ((env.nodeEnv ?? 'production') === 'production' && env.corsOrigin.trim() === '*') {
+    throw new Error(
+      'CORS_ORIGIN=* is not permitted in production. Set CORS_ORIGIN to comma-separated allowed site origins or leave blank for native mobile clients.'
     );
   }
 }

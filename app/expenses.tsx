@@ -7,6 +7,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 
 import {
   AmountText,
+  Button,
   Chip,
   EmptyState,
   Snackbar,
@@ -49,6 +50,7 @@ export default function ExpensesScreen() {
   );
   const [dateRange, setDateRange] = useState<ExpenseDateRange>('all');
   const [onlyVehicle, setOnlyVehicle] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(60);
 
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -87,10 +89,17 @@ export default function ExpensesScreen() {
     ]
   );
 
-  const groupedRows = useMemo(
-    () => groupExpensesByDay(filteredExpenses),
-    [filteredExpenses]
+  const pagedExpenses = useMemo(
+    () => filteredExpenses.slice(0, visibleLimit),
+    [filteredExpenses, visibleLimit]
   );
+
+  const groupedRows = useMemo(
+    () => groupExpensesByDay(pagedExpenses),
+    [pagedExpenses]
+  );
+
+  const hasMoreExpenses = filteredExpenses.length > pagedExpenses.length;
 
   const availableCategories = useMemo(
     () =>
@@ -332,6 +341,18 @@ export default function ExpensesScreen() {
             getItemType={(item) => item.type}
             renderItem={renderItem}
             contentContainerStyle={{ paddingBottom: 100 }}
+            ListFooterComponent={
+              hasMoreExpenses ? (
+                <View style={{ padding: spacing.xl }}>
+                  <Button
+                    label={`Load older (${filteredExpenses.length - pagedExpenses.length} remaining)`}
+                    variant="secondary"
+                    fullWidth
+                    onPress={() => setVisibleLimit((prev) => prev + 60)}
+                  />
+                </View>
+              ) : null
+            }
           />
         ) : (
           <View style={styles.emptyWrapper}>

@@ -1,4 +1,8 @@
-import { assertStartupEnv } from '../src/config/env';
+import http from 'node:http';
+import { AddressInfo } from 'node:net';
+
+import { createApp, parseAllowedOrigins } from '../src/app';
+import { assertStartupEnv, ServerEnv } from '../src/config/env';
 import {
   signAccessToken,
   verifyAccessToken,
@@ -6,7 +10,21 @@ import {
 import { computeIndianMetalRates } from '../src/routes/market';
 import { snapshotPayloadSchema } from '../src/routes/sync';
 
-describe('Budgeto Phase 2 Backend helpers', () => {
+function makeTestEnv(overrides: Partial<ServerEnv> = {}): ServerEnv {
+  return {
+    nodeEnv: 'production',
+    port: 0,
+    corsOrigin: 'https://budgeto.app',
+    mongodbUri: 'mongodb+srv://user:pass@cluster0.mongodb.net/budgeto',
+    jwtSecret: 'test-super-secret-jwt-key-1234567890',
+    googleClientIds: [],
+    metalpriceApiKey: '',
+    twelvedataApiKey: '',
+    ...overrides,
+  };
+}
+
+describe('Budgeto Phase 2 Backend helpers & security hardening', () => {
   it('signs and verifies JWT access tokens safely', () => {
     const secret = 'test-super-secret-jwt-key-1234567890';
     const token = signAccessToken(
@@ -32,7 +50,7 @@ describe('Budgeto Phase 2 Backend helpers', () => {
     expect(out.silverPerKgInr).toBe(100_000);
   });
 
-  it('validates Budgeto snapshot payloads via Zod', () => {
+  it('validates Budgeto snapshot payloads and rejects oversized arrays via Zod', () => {
     const valid = snapshotPayloadSchema.safeParse({
       version: 2,
       exportedAt: '2026-12-02T10:00:00Z',
@@ -51,20 +69,120 @@ describe('Budgeto Phase 2 Backend helpers', () => {
       settings: {},
     });
     expect(invalid.success).toBe(false);
+
+    const oversizedBuckets = snapshotPayloadSchema.safeParse({
+      version: 2,
+      exportedAt: '2026-12-02T10:00:00Z',
+      settings: { userName: 'Anand', currency: 'INR' },
+      buckets: Array.from({ length: 55 }, () => ({})),
+      categories: [],
+      incomeStreams: [],
+      incomes: [],
+      expenses: [],
+      goals: [],
+    });
+    expect(oversizedBuckets.success).toBe(false);
   });
 
-  it('rejects unresolved <cluster> placeholders in MONGODB_URI on startup', () => {
+  it('rejects unresolved <cluster> placeholders and wildcard CORS in production on startup', () => {
     expect(() =>
-      assertStartupEnv({
-        port: 4000,
-        corsOrigin: '*',
-        mongodbUri:
-          'mongodb+srv://user:pass@<cluster>.mongodb.net/budgeto?retryWrites=true&w=majority',
-        jwtSecret: 'a-very-secure-secret-key-at-least-32-chars',
-        googleClientIds: [],
-        metalpriceApiKey: '',
-        twelvedataApiKey: '',
-      })
+      assertStartupEnv(
+        makeTestEnv({
+          mongodbUri:
+            'mongodb+srv://user:pass@<cluster>.mongodb.net/budgeto?retryWrites=true&w=majority',
+        })
+      )
     ).toThrow(/Unresolved placeholder "<cluster>"/);
+
+    expect(() =>
+      assertStartupEnv(
+        makeTestEnv({
+          nodeEnv: 'production',
+          corsOrigin: '*',
+        })
+      )
+    ).toThrow(/CORS_ORIGIN=\* is not permitted in production/);
+  });
+
+  it('parses CORS allowlists while ignoring wildcards', () => {
+    expect(parseAllowedOrigins('*, https://budgeto.app , https://app.budgeto.app')).toEqual([
+      'https://budgeto.app',
+      'https://app.budgeto.app',
+    ]);
+    expect(parseAllowedOrigins('*')).toEqual([]);
+  });
+
+  it('enforces CORS, HTTPS forwarded check, content-type, auth, and clean error JSON over HTTP', async () => {
+    const app = createApp(makeTestEnv());
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = (server.address() as AddressInfo).port;
+    const base = `http://127.0.0.1:${port}`;
+
+    try {
+      // 1. Health omits x-powered-by
+      const healthRes = await fetch(`${base}/health`);
+      expect(healthRes.status).toBe(200);
+      expect(healthRes.headers.get('x-powered-by')).toBeNull();
+
+      // 2. Plain HTTP forwarded proto blocked in production
+      const httpForwardedRes = await fetch(`${base}/health`, {
+        headers: { 'x-forwarded-proto': 'http' },
+      });
+      expect(httpForwardedRes.status).toBe(403);
+
+      // 3. Disallowed Origin rejected cleanly without stack trace
+      const badCorsRes = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: {
+          Origin: 'https://evil.example',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email: 'a@b.com', password: 'password123' }),
+      });
+      expect(badCorsRes.status).toBe(403);
+      const badCorsBody = (await badCorsRes.json()) as Record<string, unknown>;
+      expect(badCorsBody.error).toBe('Origin not allowed by CORS');
+      expect(badCorsBody.stack).toBeUndefined();
+
+      // 4. Malformed JSON returns 400 cleanly without stack trace
+      const badJsonRes = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: {
+          Origin: 'https://budgeto.app',
+          'Content-Type': 'application/json',
+        },
+        body: '{invalid-json',
+      });
+      expect(badJsonRes.status).toBe(400);
+      const badJsonBody = (await badJsonRes.json()) as Record<string, unknown>;
+      expect(badJsonBody.error).toBe('Invalid JSON request body');
+      expect(badJsonBody.stack).toBeUndefined();
+
+      // 5. Non-JSON Content-Type rejected with 415
+      const badTypeRes = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: 'hello',
+      });
+      expect(badTypeRes.status).toBe(415);
+
+      // 6. Invalid market symbol query rejected with 400
+      const badSymRes = await fetch(`${base}/api/market/indices?symbols=AAPL;DROP`);
+      expect(badSymRes.status).toBe(400);
+
+      // 7. Protected sync route requires bearer auth
+      const syncRes = await fetch(`${base}/api/sync/snapshot`);
+      expect(syncRes.status).toBe(401);
+
+      // 8. 404 hides stack traces
+      const notFoundRes = await fetch(`${base}/does-not-exist`);
+      expect(notFoundRes.status).toBe(404);
+      const nfBody = (await notFoundRes.json()) as Record<string, unknown>;
+      expect(nfBody.error).toBe('Not found');
+      expect(nfBody.stack).toBeUndefined();
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

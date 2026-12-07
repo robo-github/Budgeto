@@ -23,7 +23,7 @@ const userSchema = new Schema<IUser>(
       lowercase: true,
       trim: true,
     },
-    passwordHash: { type: String, required: false },
+    passwordHash: { type: String, required: false, select: false },
     googleId: { type: String, required: false, sparse: true, index: true },
     avatarUrl: { type: String, required: false },
     authProvider: {

@@ -8,25 +8,89 @@ import { createAuthRouter } from './routes/auth';
 import { createMarketRouter } from './routes/market';
 import { createSyncRouter } from './routes/sync';
 
+export function parseAllowedOrigins(rawCorsOrigin: string): string[] {
+  return rawCorsOrigin
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0 && origin !== '*');
+}
+
 export function createApp(env: ServerEnv): Application {
   const app = express();
-  app.set('trust proxy', 1);
+  const isProd = (env.nodeEnv ?? 'production') === 'production';
+  const allowedOrigins = parseAllowedOrigins(env.corsOrigin);
 
-  app.use(helmet());
+  app.set('trust proxy', 1);
+  app.set('env', env.nodeEnv ?? 'production');
+  app.disable('x-powered-by');
+
+  app.use(
+    helmet({
+      hsts: isProd
+        ? { maxAge: 31_536_000, includeSubDomains: true }
+        : false,
+      crossOriginResourcePolicy: { policy: 'same-site' },
+    })
+  );
+
+  if (isProd) {
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      const forwardedProto = req.headers['x-forwarded-proto'];
+      const proto = Array.isArray(forwardedProto)
+        ? forwardedProto[0]
+        : forwardedProto;
+      if (proto && proto.toLowerCase() === 'http') {
+        res.status(403).json({ error: 'HTTPS is required' });
+        return;
+      }
+      next();
+    });
+  }
+
   app.use(
     cors({
-      origin: env.corsOrigin === '*' ? true : env.corsOrigin.split(','),
+      origin: (origin, callback) => {
+        // Native mobile apps & non-browser callers omit the Origin header.
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        if (allowedOrigins.includes(origin)) {
+          callback(null, true);
+          return;
+        }
+        const corsErr = Object.assign(new Error('Origin not allowed by CORS'), {
+          status: 403,
+        });
+        callback(corsErr);
+      },
       credentials: true,
     })
   );
-  app.use(express.json({ limit: '5mb' }));
+
+  // Reject non-JSON uploads / unsupported content types before body parsing
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const contentLength = Number(req.headers['content-length'] ?? '0');
+    const hasBody =
+      contentLength > 0 || req.headers['transfer-encoding'] !== undefined;
+    if (
+      hasBody &&
+      ['POST', 'PUT', 'PATCH'].includes(req.method) &&
+      !req.is('application/json')
+    ) {
+      res.status(415).json({ error: 'Content-Type must be application/json' });
+      return;
+    }
+    next();
+  });
+
+  app.use(express.json({ limit: '2mb' }));
 
   app.get('/', (_req: Request, res: Response) => {
     res.json({
       ok: true,
       service: 'budgeto-api',
       health: '/health',
-      endpoints: ['/health', '/api/auth', '/api/sync', '/api/market'],
     });
   });
 
@@ -50,17 +114,43 @@ export function createApp(env: ServerEnv): Application {
   });
 
   app.use(
-    (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    (err: unknown, _req: Request, res: Response, next: NextFunction) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+
+      const typed = err as {
+        status?: unknown;
+        type?: unknown;
+        message?: unknown;
+      };
+
+      if (typed?.type === 'entity.too.large') {
+        res.status(413).json({ error: 'Request payload exceeds 2 MB limit' });
+        return;
+      }
+
+      if (err instanceof SyntaxError && typed?.status === 400) {
+        res.status(400).json({ error: 'Invalid JSON request body' });
+        return;
+      }
+
       const status =
-        typeof (err as { status?: unknown })?.status === 'number'
-          ? (err as { status: number }).status
+        typeof typed?.status === 'number' && typed.status >= 400 && typed.status < 600
+          ? typed.status
           : 500;
       const message =
         status < 500 && err instanceof Error
           ? err.message
           : 'Internal server error';
+
       if (status >= 500) {
-        console.error('[Budgeto API] Unhandled error:', err);
+        // Log only safe error summary (never request bodies, headers, tokens, or passwords)
+        console.error(
+          '[Budgeto API] Internal error:',
+          err instanceof Error ? err.message : 'Unknown error'
+        );
       }
       res.status(status).json({ error: message });
     }

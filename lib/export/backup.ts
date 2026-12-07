@@ -46,11 +46,22 @@ export async function exportJsonBackup(
   return false;
 }
 
+const MAX_BACKUP_BYTES = 2 * 1024 * 1024; // 2 MB cap
+
+function isAllowedJsonBackupFile(name?: string, mimeType?: string): boolean {
+  const lowerName = (name ?? '').toLowerCase();
+  const lowerMime = (mimeType ?? '').toLowerCase();
+  const hasJsonExt = lowerName.endsWith('.json');
+  const hasJsonMime =
+    lowerMime === 'application/json' || lowerMime === 'text/json';
+  return hasJsonExt || hasJsonMime;
+}
+
 export async function pickAndValidateJsonBackup(): Promise<
   BackupParseResult | { canceled: true }
 > {
   const picked = await DocumentPicker.getDocumentAsync({
-    type: ['application/json', 'text/plain'],
+    type: ['application/json'],
     copyToCacheDirectory: true,
   });
 
@@ -63,6 +74,20 @@ export async function pickAndValidateJsonBackup(): Promise<
     return { canceled: true };
   }
 
+  if (!isAllowedJsonBackupFile(asset.name, asset.mimeType)) {
+    return {
+      ok: false,
+      error: 'Unsupported file type. Select a valid .json Budgeto backup file.',
+    };
+  }
+
+  if (typeof asset.size === 'number' && asset.size > MAX_BACKUP_BYTES) {
+    return {
+      ok: false,
+      error: 'Backup file exceeds the 2 MB maximum size limit.',
+    };
+  }
+
   let rawText = '';
   if (Platform.OS === 'web') {
     const resp = await fetch(asset.uri);
@@ -70,6 +95,13 @@ export async function pickAndValidateJsonBackup(): Promise<
   } else {
     const file = new File(asset.uri);
     rawText = await file.text();
+  }
+
+  if (rawText.length > MAX_BACKUP_BYTES) {
+    return {
+      ok: false,
+      error: 'Backup file exceeds the 2 MB maximum size limit.',
+    };
   }
 
   return parseAndValidateBackupJson(rawText);

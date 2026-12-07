@@ -98,6 +98,8 @@ export default function TradingAndPortfolioScreen() {
   const [limitsSheetOpen, setLimitsSheetOpen] = useState(false);
   const [deletingTrade, setDeletingTrade] = useState<TradeEntry | null>(null);
   const [deletingHolding, setDeletingHolding] = useState<Holding | null>(null);
+  const [visibleTradesLimit, setVisibleTradesLimit] = useState(25);
+  const [visibleHoldingsLimit, setVisibleHoldingsLimit] = useState(25);
   const [toast, setToast] = useState<string | null>(null);
 
   const now = useMemo(() => new Date(), []);
@@ -532,7 +534,7 @@ export default function TradingAndPortfolioScreen() {
 
               {sortedTrades.length > 0 ? (
                 <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
-                  {sortedTrades.map((t) => {
+                  {sortedTrades.slice(0, visibleTradesLimit).map((t) => {
                     const isWin = t.realizedPnlPaise >= 0;
                     return (
                       <View
@@ -593,6 +595,14 @@ export default function TradingAndPortfolioScreen() {
                       </View>
                     );
                   })}
+                  {sortedTrades.length > visibleTradesLimit ? (
+                    <Button
+                      label={`Load 25 more (${sortedTrades.length - visibleTradesLimit} remaining)`}
+                      variant="secondary"
+                      fullWidth
+                      onPress={() => setVisibleTradesLimit((prev) => prev + 25)}
+                    />
+                  ) : null}
                 </View>
               ) : (
                 <View style={{ marginTop: spacing.md }}>
@@ -749,7 +759,7 @@ export default function TradingAndPortfolioScreen() {
 
               {holdings.length > 0 ? (
                 <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
-                  {holdings.map((h) => {
+                  {holdings.slice(0, visibleHoldingsLimit).map((h) => {
                     const gain = h.currentValuePaise - h.investedPaise;
                     const meta = HOLDING_TYPE_META[h.type];
                     const scheduleLabel = getInvestmentPlanScheduleLabel(h, now);
@@ -840,6 +850,16 @@ export default function TradingAndPortfolioScreen() {
                       </View>
                     );
                   })}
+                  {holdings.length > visibleHoldingsLimit ? (
+                    <Button
+                      label={`Show 25 more (${holdings.length - visibleHoldingsLimit} remaining)`}
+                      variant="secondary"
+                      fullWidth
+                      onPress={() =>
+                        setVisibleHoldingsLimit((prev) => prev + 25)
+                      }
+                    />
+                  ) : null}
                 </View>
               ) : (
                 <View style={{ marginTop: spacing.md }}>

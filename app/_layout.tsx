@@ -17,7 +17,7 @@ import {
   useFonts,
 } from '@expo-google-fonts/plus-jakarta-sans';
 import * as LocalAuthentication from 'expo-local-authentication';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { ErrorBoundaryProps, Stack, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { Lock } from 'lucide-react-native';
@@ -33,6 +33,43 @@ import { useAuthStore, useFinanceStore } from '@/store';
 import { ThemeProvider, useAppTheme } from '@/theme';
 
 void SplashScreen.preventAutoHideAsync();
+
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider>
+        <LuxuryCanvas>
+          <View style={lockStyles.centerWrap}>
+            <Card glass style={{ width: '100%', maxWidth: 360 }}>
+              <View style={{ alignItems: 'center', gap: 12 }}>
+                <Text
+                  style={{
+                    color: '#F8FAFC',
+                    fontSize: 20,
+                    fontWeight: '700',
+                    textAlign: 'center',
+                  }}
+                >
+                  Something went wrong
+                </Text>
+                <Text
+                  style={{
+                    color: '#94A3B8',
+                    fontSize: 14,
+                    textAlign: 'center',
+                  }}
+                >
+                  An unexpected error occurred. Your local wallet data is safe.
+                </Text>
+                <Button label="Try Again" fullWidth onPress={retry} />
+              </View>
+            </Card>
+          </View>
+        </LuxuryCanvas>
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}
 
 function RootNavigator() {
   const { colors, typography, spacing, isDark, setThemeMode } = useAppTheme();

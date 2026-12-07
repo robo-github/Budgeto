@@ -61,10 +61,19 @@ export function createRequireAuth(jwtSecret: string) {
 
 export const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  limit: 40,
+  limit: 15,
+  skipSuccessfulRequests: true,
   standardHeaders: 'draft-7',
   legacyHeaders: false,
-  message: { error: 'Too many authentication attempts, please wait a moment.' },
+  message: { error: 'Too many authentication attempts, please wait 15 minutes.' },
+});
+
+export const passwordResetRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { error: 'Too many password reset or change attempts, please wait 15 minutes.' },
 });
 
 export const marketRateLimiter = rateLimit({

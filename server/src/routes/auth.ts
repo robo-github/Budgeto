@@ -8,6 +8,7 @@ import {
   AuthenticatedRequest,
   authRateLimiter,
   createRequireAuth,
+  passwordResetRateLimiter,
   signAccessToken,
 } from '../middleware/auth';
 import { UserModel, IUser } from '../models/User';
@@ -15,17 +16,22 @@ import { asyncHandler } from '../utils/asyncHandler';
 
 const registerSchema = z.object({
   name: z.string().trim().min(1).max(80),
-  email: z.string().trim().email().toLowerCase(),
+  email: z.string().trim().email().max(254).toLowerCase(),
   password: z.string().min(8).max(128),
 });
 
 const loginSchema = z.object({
-  email: z.string().trim().email().toLowerCase(),
-  password: z.string().min(1),
+  email: z.string().trim().email().max(254).toLowerCase(),
+  password: z.string().min(1).max(128),
 });
 
 const googleLoginSchema = z.object({
-  idToken: z.string().min(20),
+  idToken: z.string().min(20).max(4096),
+});
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(8).max(128),
 });
 
 function sanitizeUser(user: IUser) {
@@ -64,7 +70,7 @@ export function createAuthRouter(env: ServerEnv): Router {
       return;
     }
 
-    const passwordHash = await bcrypt.hash(password, 10);
+    const passwordHash = await bcrypt.hash(password, 12);
     const created = await UserModel.create({
       name,
       email,
@@ -94,7 +100,7 @@ export function createAuthRouter(env: ServerEnv): Router {
     }
 
     const { email, password } = parsed.data;
-    const user = await UserModel.findOne({ email });
+    const user = await UserModel.findOne({ email }).select('+passwordHash');
     if (!user || !user.passwordHash) {
       res.status(401).json({
         error: user
@@ -127,8 +133,7 @@ export function createAuthRouter(env: ServerEnv): Router {
     asyncHandler(async (req: Request, res: Response) => {
     if (env.googleClientIds.length === 0) {
       res.status(503).json({
-        error:
-          'Google OAuth is not configured on this server yet. Add GOOGLE_WEB_CLIENT_ID / Android / iOS client IDs to server/.env.',
+        error: 'Google Sign-In is not configured on this server.',
       });
       return;
     }
@@ -188,6 +193,49 @@ export function createAuthRouter(env: ServerEnv): Router {
       res.status(401).json({ error: 'Invalid or expired Google token' });
     }
   }));
+
+  router.post(
+    '/change-password',
+    passwordResetRateLimiter,
+    requireAuth,
+    asyncHandler<AuthenticatedRequest>(async (req, res) => {
+      const parsed = changePasswordSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error:
+            parsed.error.issues[0]?.message ??
+            'Current and new password (min 8 chars) are required',
+        });
+        return;
+      }
+
+      const user = await UserModel.findById(req.userId).select('+passwordHash');
+      if (!user) {
+        res.status(404).json({ error: 'User not found' });
+        return;
+      }
+      if (!user.passwordHash) {
+        res.status(400).json({
+          error: 'Google-only accounts do not have a password to change.',
+        });
+        return;
+      }
+
+      const valid = await bcrypt.compare(
+        parsed.data.currentPassword,
+        user.passwordHash
+      );
+      if (!valid) {
+        res.status(401).json({ error: 'Current password is incorrect' });
+        return;
+      }
+
+      user.passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
+      await user.save();
+
+      res.json({ ok: true, message: 'Password updated successfully' });
+    })
+  );
 
   router.get(
     '/me',

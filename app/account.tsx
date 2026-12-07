@@ -27,6 +27,7 @@ import {
   Chip,
   LuxuryCanvas,
   SegmentedControl,
+  Skeleton,
   Snackbar,
 } from '@/components';
 import { API_CONFIG } from '@/lib/api';
@@ -42,6 +43,7 @@ export default function CloudAccountScreen() {
   const router = useRouter();
   const { colors, typography, spacing, radii } = useAppTheme();
 
+  const authHydrated = useAuthStore((s) => s.authHydrated);
   const user = useAuthStore((s) => s.user);
   const token = useAuthStore((s) => s.token);
   const apiBaseUrl = useAuthStore((s) => s.apiBaseUrl);
@@ -234,7 +236,16 @@ export default function CloudAccountScreen() {
           keyboardShouldPersistTaps="handled"
         >
         {/* Signed-in Profile OR Sign In / Google Auth */}
-        {token && user ? (
+        {!authHydrated ? (
+          <Card glass>
+            <View style={{ gap: spacing.md }}>
+              <Skeleton height={22} width="55%" />
+              <Skeleton height={14} width="80%" />
+              <Skeleton height={44} />
+              <Skeleton height={44} />
+            </View>
+          </Card>
+        ) : token && user ? (
           <Card glass>
             <View style={styles.rowBetween}>
               <View style={styles.rowCenter}>

@@ -72,6 +72,19 @@ function cleanBaseUrl(rawUrl: string): string {
   return rawUrl.trim().replace(/\/+$/, '');
 }
 
+export function isSafeApiUrl(rawUrl: string): boolean {
+  const clean = cleanBaseUrl(rawUrl);
+  if (!clean) return false;
+  if (/^https:\/\//i.test(clean)) return true;
+  const isLocalDev =
+    typeof __DEV__ !== 'undefined'
+      ? __DEV__
+      : process.env.NODE_ENV !== 'production';
+  return (
+    isLocalDev && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(clean)
+  );
+}
+
 async function requestJson<T>(params: {
   baseUrl: string;
   path: string;
@@ -85,6 +98,12 @@ async function requestJson<T>(params: {
     return {
       ok: false,
       error: 'Backend server URL is not configured yet.',
+    };
+  }
+  if (!isSafeApiUrl(base)) {
+    return {
+      ok: false,
+      error: 'HTTPS is required for cloud sync connections.',
     };
   }
 
@@ -151,14 +170,14 @@ async function requestJson<T>(params: {
         ok: false,
         error: isAbort
           ? 'Server took too long to wake up. Please tap again in a moment.'
-          : `Cannot reach server (${base}). Check your internet connection.`,
+          : 'Cannot reach cloud sync server right now. Check your internet connection.',
       };
     }
   }
 
   return {
     ok: false,
-    error: `Cannot reach server (${base}). Check your internet connection.`,
+    error: 'Cannot reach cloud sync server right now. Check your internet connection.',
   };
 }
 

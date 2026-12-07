@@ -7,26 +7,26 @@ import { UserSnapshotModel } from '../models/UserSnapshot';
 import { asyncHandler } from '../utils/asyncHandler';
 
 export const snapshotPayloadSchema = z.object({
-  version: z.number().int().positive(),
-  exportedAt: z.string().min(1),
+  version: z.number().int().positive().max(100),
+  exportedAt: z.string().min(1).max(64),
   settings: z
     .object({
-      userName: z.string(),
+      userName: z.string().max(120),
       currency: z.literal('INR'),
     })
     .passthrough(),
-  buckets: z.array(z.unknown()),
-  categories: z.array(z.unknown()),
-  incomeStreams: z.array(z.unknown()),
-  incomes: z.array(z.unknown()),
-  expenses: z.array(z.unknown()),
-  bucketTransfers: z.array(z.unknown()).optional().default([]),
-  goals: z.array(z.unknown()),
-  goalContributions: z.array(z.unknown()).optional().default([]),
-  recurringExpenses: z.array(z.unknown()).optional().default([]),
-  loans: z.array(z.unknown()).optional().default([]),
-  trades: z.array(z.unknown()).optional().default([]),
-  holdings: z.array(z.unknown()).optional().default([]),
+  buckets: z.array(z.unknown()).max(50),
+  categories: z.array(z.unknown()).max(200),
+  incomeStreams: z.array(z.unknown()).max(100),
+  incomes: z.array(z.unknown()).max(10_000),
+  expenses: z.array(z.unknown()).max(25_000),
+  bucketTransfers: z.array(z.unknown()).max(5_000).optional().default([]),
+  goals: z.array(z.unknown()).max(200),
+  goalContributions: z.array(z.unknown()).max(5_000).optional().default([]),
+  recurringExpenses: z.array(z.unknown()).max(200).optional().default([]),
+  loans: z.array(z.unknown()).max(200).optional().default([]),
+  trades: z.array(z.unknown()).max(10_000).optional().default([]),
+  holdings: z.array(z.unknown()).max(1_000).optional().default([]),
 });
 
 export function createSyncRouter(env: ServerEnv): Router {

@@ -5,6 +5,7 @@ import {
   API_CONFIG,
   CloudUser,
   fetchCurrentUser,
+  isSafeApiUrl,
   loginWithEmail,
   loginWithGoogleIdToken,
   pullCloudSnapshot,
@@ -64,10 +65,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (isStaleLocalhostOnPhone) {
       await setStoredApiUrl(null);
     }
-    const effectiveUrl =
+    const rawUrl =
       API_CONFIG.defaultBackendUrl ||
       (isStaleLocalhostOnPhone ? '' : storedUrl) ||
       '';
+    const effectiveUrl = rawUrl && isSafeApiUrl(rawUrl) ? rawUrl : '';
 
     if (!storedToken || !effectiveUrl) {
       set({
@@ -110,6 +112,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   setApiBaseUrl: async (url) => {
     const clean = url.trim().replace(/\/+$/, '');
+    if (clean && !isSafeApiUrl(clean)) {
+      set({ authError: 'HTTPS is required for cloud sync server URLs.' });
+      return;
+    }
     await setStoredApiUrl(clean || null);
     set({ apiBaseUrl: clean, authError: null });
   },
