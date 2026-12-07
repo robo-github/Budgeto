@@ -1,9 +1,10 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import {
   ArrowLeftRight,
   Bike,
   CreditCard,
+  PiggyBank,
   Plus,
   Receipt,
   Repeat,
@@ -269,11 +270,21 @@ export default function BudgetScreen() {
               onPress={() => router.push('/loans')}
               style={{ flex: 1 }}
             />
+          </View>
+
+          <View style={[styles.actionsRow, { marginTop: spacing.sm }]}>
             <Button
-              label={settings.enabledModules.trading ? 'Trading' : 'Portfolio'}
-              variant="ghost"
+              label="Portfolio"
+              variant="secondary"
+              leftIcon={<PiggyBank size={16} color={colors.success} />}
+              onPress={() => router.push('/portfolio' as Href)}
+              style={{ flex: 1 }}
+            />
+            <Button
+              label="Trading Journal"
+              variant="secondary"
               leftIcon={<TrendingUp size={16} color={colors.trading} />}
-              onPress={() => router.push('/trading')}
+              onPress={() => router.push('/trading?tab=journal')}
               style={{ flex: 1 }}
             />
           </View>

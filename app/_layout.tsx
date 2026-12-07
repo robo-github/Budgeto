@@ -368,7 +368,17 @@ function RootNavigator() {
           name="trading"
           options={{
             headerShown: true,
-            title: 'Trading & Portfolio',
+            title: 'Trading Journal',
+            headerStyle: { backgroundColor: colors.background },
+            headerTintColor: colors.text,
+            headerShadowVisible: false,
+          }}
+        />
+        <Stack.Screen
+          name="portfolio"
+          options={{
+            headerShown: true,
+            title: 'Portfolio & Invest Plans',
             headerStyle: { backgroundColor: colors.background },
             headerTintColor: colors.text,
             headerShadowVisible: false,

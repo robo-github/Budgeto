@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import { ChevronDown, Info, Plus } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -147,14 +147,14 @@ export function RealSipSection() {
             label="Add Daily Plan"
             variant="primary"
             leftIcon={<Plus size={15} color={colors.white} />}
-            onPress={() => router.push('/trading?tab=portfolio&openAdd=daily')}
+            onPress={() => router.push('/portfolio?openAdd=daily' as Href)}
             style={{ flex: 1 }}
           />
           <Button
             label="Add Monthly SIP"
             variant="secondary"
             leftIcon={<Plus size={15} color={colors.primary} />}
-            onPress={() => router.push('/trading?tab=portfolio&openAdd=monthly')}
+            onPress={() => router.push('/portfolio?openAdd=monthly' as Href)}
             style={{ flex: 1 }}
           />
         </View>

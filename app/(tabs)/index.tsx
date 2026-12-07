@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { Href, useRouter } from 'expo-router';
 import {
   AlertTriangle,
   ArrowDownLeft,
@@ -11,6 +11,7 @@ import {
   CandlestickChart,
   CheckCircle2,
   CreditCard,
+  PiggyBank,
   Plus,
   Settings as SettingsIcon,
   TrendingUp,
@@ -601,6 +602,63 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
+          {/* Dedicated Portfolio / Trading / Loans Quick Row */}
+          <View style={[styles.actionBar, { marginTop: spacing.sm }]}>
+            <Pressable
+              onPress={() => router.push('/portfolio' as Href)}
+              accessibilityRole="button"
+              accessibilityLabel="Open portfolio"
+              style={({ pressed }) => [
+                styles.actionPill,
+                {
+                  backgroundColor: isDark
+                    ? colors.glassFill
+                    : colors.surfaceElevated,
+                  borderColor: isDark ? colors.glassBorder : colors.border,
+                  borderWidth: 1,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <PiggyBank size={16} color={colors.success} />
+              <Text
+                style={[
+                  typography.bodyMedium,
+                  { color: colors.text, marginLeft: 6, fontSize: 14 },
+                ]}
+              >
+                Portfolio
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => router.push('/trading?tab=journal')}
+              accessibilityRole="button"
+              accessibilityLabel="Open trading journal"
+              style={({ pressed }) => [
+                styles.actionPill,
+                {
+                  backgroundColor: isDark
+                    ? colors.glassFill
+                    : colors.surfaceElevated,
+                  borderColor: isDark ? colors.glassBorder : colors.border,
+                  borderWidth: 1,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <CandlestickChart size={16} color={colors.trading} />
+              <Text
+                style={[
+                  typography.bodyMedium,
+                  { color: colors.text, marginLeft: 6, fontSize: 14 },
+                ]}
+              >
+                Trading
+              </Text>
+            </Pressable>
+          </View>
+
           {/* Scheduled Stream Arrival Prompt */}
           {pendingSalaryStream ? (
             <Card
@@ -833,13 +891,13 @@ export default function HomeScreen() {
               Daily Invest & Monthly SIPs
             </Text>
             <Pressable
-              onPress={() => router.push('/trading?tab=portfolio')}
+              onPress={() => router.push('/portfolio' as Href)}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel="Open invest plans and portfolio"
             >
               <Text style={[typography.caption, { color: colors.muted }]}>
-                Manage
+                Portfolio
               </Text>
             </Pressable>
           </View>
@@ -860,7 +918,7 @@ export default function HomeScreen() {
                   .map((h) => (
                     <Pressable
                       key={h.id}
-                      onPress={() => router.push('/trading?tab=portfolio')}
+                      onPress={() => router.push('/portfolio' as Href)}
                       style={{
                         flexDirection: 'row',
                         justifyContent: 'space-between',
@@ -902,13 +960,17 @@ export default function HomeScreen() {
                   <Button
                     label="+ Daily Plan"
                     variant="secondary"
-                    onPress={() => router.push('/trading?tab=portfolio&openAdd=daily')}
+                    onPress={() =>
+                      router.push('/portfolio?openAdd=daily' as Href)
+                    }
                     style={{ flex: 1 }}
                   />
                   <Button
                     label="+ Monthly SIP"
                     variant="secondary"
-                    onPress={() => router.push('/trading?tab=portfolio&openAdd=monthly')}
+                    onPress={() =>
+                      router.push('/portfolio?openAdd=monthly' as Href)
+                    }
                     style={{ flex: 1 }}
                   />
                 </View>
@@ -923,13 +985,17 @@ export default function HomeScreen() {
                   <Button
                     label="+ Daily Bank Plan"
                     variant="primary"
-                    onPress={() => router.push('/trading?tab=portfolio&openAdd=daily')}
+                    onPress={() =>
+                      router.push('/portfolio?openAdd=daily' as Href)
+                    }
                     style={{ flex: 1 }}
                   />
                   <Button
                     label="+ Monthly SIP"
                     variant="secondary"
-                    onPress={() => router.push('/trading?tab=portfolio&openAdd=monthly')}
+                    onPress={() =>
+                      router.push('/portfolio?openAdd=monthly' as Href)
+                    }
                     style={{ flex: 1 }}
                   />
                 </View>
