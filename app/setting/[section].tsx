@@ -208,24 +208,26 @@ export default function SettingSectionScreen() {
   };
 
   const handleTestNotification = async () => {
-    const result = await sendTestNotification();
-    if (!result.ok) {
-      setToast(
-        result.reason === 'permission_denied'
-          ? 'Enable notification permissions in system settings'
-          : result.reason === 'web_unsupported'
-            ? 'Local notifications fire on Android and iOS builds'
-            : 'Could not trigger test notification'
-      );
-      return;
-    }
+    // Sync scheduled reminders first so cancelAllScheduledNotificationsAsync never clears the test alert
     const count = await syncRollingNotifications({
       settings,
       loans,
       incomeStreams,
       holdings,
       recurringExpenses,
+      requestPermissionIfNeeded: true,
     });
+    const result = await sendTestNotification();
+    if (!result.ok) {
+      setToast(
+        result.reason === 'permission_denied'
+          ? 'Enable notification permissions in system settings for Budgeto'
+          : result.reason === 'web_unsupported'
+            ? 'Local notifications fire on Android and iOS builds'
+            : result.errorMessage || 'Could not trigger test notification'
+      );
+      return;
+    }
     setToast(
       count > 0
         ? `Test notification sent! ${count} upcoming alerts scheduled`

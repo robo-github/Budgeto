@@ -314,27 +314,29 @@ export default function HomeScreen() {
 
   const handleTestNotification = async () => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const result = await sendTestNotification();
-    if (!result.ok) {
-      setSnackbarMessage(
-        result.reason === 'permission_denied'
-          ? 'Allow notification permissions in device settings to receive alerts'
-          : result.reason === 'web_unsupported'
-            ? 'Notification alerts trigger natively on Android and iOS devices'
-            : 'Could not send test notification right now'
-      );
-      return;
-    }
+    // Sync scheduled reminders first so cancelAllScheduledNotificationsAsync never clears the test alert
     const scheduledCount = await syncRollingNotifications({
       settings,
       loans,
       incomeStreams,
       holdings,
       recurringExpenses,
+      requestPermissionIfNeeded: true,
     });
+    const result = await sendTestNotification();
+    if (!result.ok) {
+      setSnackbarMessage(
+        result.reason === 'permission_denied'
+          ? 'Allow notification permissions in Android/iOS Settings for Budgeto'
+          : result.reason === 'web_unsupported'
+            ? 'Notification alerts trigger natively on Android and iOS devices'
+            : result.errorMessage || 'Could not send test notification right now'
+      );
+      return;
+    }
     setSnackbarMessage(
       scheduledCount > 0
-        ? `Test notification sent (${scheduledCount} upcoming reminders synced)`
+        ? `Test notification sent (${scheduledCount} upcoming alerts synced)`
         : 'Test notification sent — check your notification tray'
     );
   };

@@ -28,7 +28,10 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Button, Card, LuxuryCanvas } from '@/components';
 import { refreshStaleApiDataInBackground } from '@/lib/api';
-import { syncRollingNotifications } from '@/lib/notifications';
+import {
+  ensureNotificationHandlerConfigured,
+  syncRollingNotifications,
+} from '@/lib/notifications';
 import { useAuthStore, useFinanceStore } from '@/store';
 import { ThemeProvider, useAppTheme } from '@/theme';
 
@@ -131,6 +134,10 @@ function RootNavigator() {
     if (!isHydrated) return;
     void refreshStaleApiDataInBackground(holdings);
   }, [isHydrated, holdings]);
+
+  useEffect(() => {
+    ensureNotificationHandlerConfigured();
+  }, []);
 
   useEffect(() => {
     if (!isHydrated) return;
