@@ -14,7 +14,17 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  AppState,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import {
   AmountText,
@@ -32,6 +42,7 @@ import {
 import { AddHoldingSheet } from './AddHoldingSheet';
 import { AddTradeSheet } from './AddTradeSheet';
 import { NotionJournalSheet } from './NotionJournalSheet';
+import { SubtleSyncPill } from './SubtleSyncPill';
 import { TradingCalendarCard } from './TradingCalendarCard';
 import { TradingLimitsSheet } from './TradingLimitsSheet';
 import { WithdrawProfitSheet } from './WithdrawProfitSheet';
@@ -136,6 +147,7 @@ export function TradingAndPortfolioView({
     null
   );
   const [notionSyncing, setNotionSyncing] = useState(false);
+  const [pullRefreshing, setPullRefreshing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const tradesRef = useRef(trades);
@@ -147,8 +159,18 @@ export function TradingAndPortfolioView({
   const screenFocusedRef = useRef(true);
 
   const syncNotionFromBackend = useCallback(
-    async (options: { force?: boolean; silent?: boolean } = {}) => {
-      const { force = false, silent = false } = options;
+    async (
+      options: {
+        force?: boolean;
+        silent?: boolean;
+        promptConnectIfUnlinked?: boolean;
+      } = {}
+    ) => {
+      const {
+        force = false,
+        silent = false,
+        promptConnectIfUnlinked = force,
+      } = options;
       if (!authToken || !apiBaseUrl) return;
       if (syncInFlightRef.current) return;
 
@@ -176,7 +198,7 @@ export function TradingAndPortfolioView({
         }
 
         if (!activeStatus.connected) {
-          if (force) setNotionSheetOpen(true);
+          if (promptConnectIfUnlinked) setNotionSheetOpen(true);
           return;
         }
         if (!force && !activeStatus.autoSync) {
@@ -458,6 +480,22 @@ export function TradingAndPortfolioView({
     await syncNotionFromBackend({ force: true, silent: false });
   };
 
+  const handlePullToRefresh = async () => {
+    if (Platform.OS !== 'web') {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+    setPullRefreshing(true);
+    try {
+      await syncNotionFromBackend({
+        force: true,
+        silent: false,
+        promptConnectIfUnlinked: false,
+      });
+    } finally {
+      setPullRefreshing(false);
+    }
+  };
+
   const maxMonthlyBarAbs = useMemo(
     () =>
       Math.max(
@@ -517,7 +555,21 @@ export function TradingAndPortfolioView({
           gap: spacing.md,
         }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={pullRefreshing}
+            onRefresh={() => void handlePullToRefresh()}
+            tintColor={colors.periwinkle}
+            colors={[colors.periwinkle, colors.primary]}
+            progressBackgroundColor={colors.card}
+          />
+        }
       >
+        <SubtleSyncPill
+          visible={pullRefreshing || notionSyncing}
+          label={pullRefreshing ? 'Refreshing trades...' : 'Syncing with Notion...'}
+        />
+
         {!lockToPortfolio ? (
           <SegmentedControl<TradingTab>
             value={activeTab}
