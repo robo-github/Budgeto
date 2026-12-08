@@ -813,61 +813,110 @@ export function TradingAndPortfolioView({
                 <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
                   {sortedTrades.slice(0, visibleTradesLimit).map((t) => {
                     const isWin = t.realizedPnlPaise >= 0;
+                    const isBuy = t.side === 'buy';
                     return (
                       <View
                         key={t.id}
                         style={[
-                          styles.tradeRow,
+                          styles.historyRow,
                           { borderBottomColor: colors.border },
                         ]}
                       >
-                        <Pressable
-                          onPress={() => {
-                            setEditingTrade(t);
-                            setTradeSheetOpen(true);
-                          }}
-                          style={{ flex: 1 }}
-                        >
-                          <View style={styles.rowCenter}>
+                        <View style={styles.historyTopRow}>
+                          <Pressable
+                            onPress={() => {
+                              setEditingTrade(t);
+                              setTradeSheetOpen(true);
+                            }}
+                            style={styles.historySymbolWrap}
+                          >
                             <Text
                               style={[
                                 typography.bodySemibold,
                                 { color: colors.text },
                               ]}
+                              numberOfLines={1}
+                              ellipsizeMode="tail"
                             >
                               {t.symbol}
                             </Text>
-                            <Chip
-                              label={`${t.side.toUpperCase()} • ${t.tag}`}
-                              style={{ marginLeft: 8 }}
+                          </Pressable>
+
+                          <View style={styles.historyRightWrap}>
+                            <AmountText
+                              amountPaise={t.realizedPnlPaise}
+                              showPlusSign
+                              variant="bodySemibold"
+                              color={isWin ? colors.success : colors.danger}
                             />
+                            <Pressable
+                              onPress={() => setDeletingTrade(t)}
+                              hitSlop={8}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Delete ${t.symbol} trade`}
+                            >
+                              <Trash2 size={16} color={colors.muted} />
+                            </Pressable>
                           </View>
+                        </View>
+
+                        <Pressable
+                          onPress={() => {
+                            setEditingTrade(t);
+                            setTradeSheetOpen(true);
+                          }}
+                          style={styles.historyMetaRow}
+                        >
+                          <View
+                            style={[
+                              styles.miniBadge,
+                              {
+                                backgroundColor: isBuy
+                                  ? colors.successSoft
+                                  : colors.dangerSoft,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.miniBadgeText,
+                                { color: isBuy ? colors.success : colors.danger },
+                              ]}
+                            >
+                              {t.side.toUpperCase()}
+                            </Text>
+                          </View>
+
+                          <View
+                            style={[
+                              styles.miniBadge,
+                              {
+                                backgroundColor: colors.surfaceElevated,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.miniBadgeText,
+                                { color: colors.muted },
+                              ]}
+                            >
+                              {t.tag === 'long_term' ? 'long-term' : t.tag}
+                            </Text>
+                          </View>
+
                           <Text
                             style={[
                               typography.caption,
-                              { color: colors.muted, marginTop: 3 },
+                              { color: colors.muted, flexShrink: 1 },
                             ]}
+                            numberOfLines={1}
                           >
-                            {formatDisplayDate(t.date)} • Qty {t.quantity} • Charges{' '}
+                            {formatDisplayDate(t.date)} • Qty {t.quantity} • Chg{' '}
                             {formatCurrency(t.chargesPaise)}
                           </Text>
-                        </Pressable>
-
-                        <AmountText
-                          amountPaise={t.realizedPnlPaise}
-                          showPlusSign
-                          variant="bodySemibold"
-                          color={isWin ? colors.success : colors.danger}
-                        />
-
-                        <Pressable
-                          onPress={() => setDeletingTrade(t)}
-                          hitSlop={8}
-                          style={{ marginLeft: spacing.sm }}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Delete ${t.symbol} trade`}
-                        >
-                          <Trash2 size={16} color={colors.muted} />
                         </Pressable>
                       </View>
                     );
@@ -1335,6 +1384,42 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     borderBottomWidth: 1,
+  },
+  historyRow: {
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+  },
+  historyTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  historySymbolWrap: {
+    flex: 1,
+    minWidth: 0,
+  },
+  historyRightWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+    gap: 10,
+  },
+  historyMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginTop: 6,
+  },
+  miniBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  miniBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
   },
 });
 
