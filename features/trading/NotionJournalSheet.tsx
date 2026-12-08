@@ -49,7 +49,7 @@ export function NotionJournalSheet({
   const authToken = useAuthStore((s) => s.token);
   const apiBaseUrl = useAuthStore((s) => s.apiBaseUrl);
   const trades = useFinanceStore((s) => s.trades);
-  const upsertTrade = useFinanceStore((s) => s.upsertTrade);
+  const upsertTrades = useFinanceStore((s) => s.upsertTrades);
 
   const [tokenInput, setTokenInput] = useState('');
   const [databaseInput, setDatabaseInput] = useState(
@@ -67,12 +67,16 @@ export function NotionJournalSheet({
   useEffect(() => {
     if (!visible) return;
     setTokenInput('');
-    setDatabaseInput(notionStatus?.databaseId ?? '');
-    setSelectedDsId(notionStatus?.dataSourceId ?? '');
-    setAutoSync(notionStatus?.autoSync ?? true);
     setShowToken(false);
     setError(null);
     setStatusNote(null);
+  }, [visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    setDatabaseInput(notionStatus?.databaseId ?? '');
+    setSelectedDsId(notionStatus?.dataSourceId ?? '');
+    setAutoSync(notionStatus?.autoSync ?? true);
   }, [visible, notionStatus]);
 
   const dataSources = notionStatus?.dataSources ?? [];
@@ -80,6 +84,30 @@ export function NotionJournalSheet({
     notionStatus &&
       (notionStatus.requiresSelection || dataSources.length > 1)
   );
+
+  const syncTradesFromConnectedNotion = async (prefixNote?: string): Promise<boolean> => {
+    if (!authToken || !apiBaseUrl) return false;
+    const pullRes = await pullTradesFromNotionBackend({
+      baseUrl: apiBaseUrl,
+      token: authToken,
+    });
+    if (!pullRes.ok) {
+      setError(pullRes.error);
+      return false;
+    }
+
+    await upsertTrades(pullRes.data.trades);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const count = pullRes.data.trades.length;
+    const countText =
+      count > 0
+        ? `Synced ${count} trade${count === 1 ? '' : 's'} from Notion`
+        : 'No trade rows with a Symbol/Title were found in this data source';
+    const msg = prefixNote ? `${prefixNote} • ${countText}` : countText;
+    setStatusNote(msg);
+    onSynced?.(msg);
+    return true;
+  };
 
   const handleConnectOrVerify = async (): Promise<NotionJournalStatus | null> => {
     if (!authToken || !apiBaseUrl) {
@@ -127,13 +155,12 @@ export function NotionJournalSheet({
         setStatusNote(
           `Found ${res.data.dataSources.length} data sources in "${res.data.databaseTitle}". Select one below.`
         );
-      } else {
-        setStatusNote(
-          `Connected to "${res.data.databaseTitle}"${
-            res.data.dataSourceName ? ` (${res.data.dataSourceName})` : ''
-          }`
-        );
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      } else if (res.data.connected) {
+        const label = `Connected to "${res.data.databaseTitle}"${
+          res.data.dataSourceName ? ` (${res.data.dataSourceName})` : ''
+        }`;
+        setStatusNote(label);
+        await syncTradesFromConnectedNotion(label);
       }
       return res.data;
     } finally {
@@ -167,10 +194,9 @@ export function NotionJournalSheet({
       }
       setSelectedDsId(res.data.dataSourceId ?? dsToUse);
       onStatusChanged(res.data);
-      setStatusNote(
-        `Connected data source "${res.data.dataSourceName ?? dsToUse}"`
-      );
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      const label = `Connected "${res.data.dataSourceName ?? dsToUse}"`;
+      setStatusNote(label);
+      await syncTradesFromConnectedNotion(label);
       return res.data;
     } finally {
       setBusy(false);
@@ -190,27 +216,7 @@ export function NotionJournalSheet({
     setBusy(true);
     setError(null);
     try {
-      const pullRes = await pullTradesFromNotionBackend({
-        baseUrl: apiBaseUrl,
-        token: authToken,
-      });
-      if (!pullRes.ok) {
-        setError(pullRes.error);
-        return;
-      }
-
-      for (const trade of pullRes.data.trades) {
-        await upsertTrade(trade);
-      }
-
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      const count = pullRes.data.trades.length;
-      const msg =
-        count > 0
-          ? `Synced ${count} trade${count === 1 ? '' : 's'} from Notion`
-          : 'Connected, but no rows with a Symbol/Title were found in this data source';
-      setStatusNote(msg);
-      onSynced?.(msg);
+      await syncTradesFromConnectedNotion();
     } finally {
       setBusy(false);
     }
@@ -249,15 +255,13 @@ export function NotionJournalSheet({
       const idMap = new Map(
         pushRes.data.created.map((item) => [item.localId, item.notionPageId])
       );
-      for (const trade of batch) {
-        const pageId = idMap.get(trade.id);
-        if (pageId) {
-          await upsertTrade({
-            ...trade,
-            id: `notion-${pageId.replace(/-/g, '')}`,
-          });
-        }
-      }
+      const updatedBatch = batch
+        .filter((trade) => idMap.has(trade.id))
+        .map((trade) => ({
+          ...trade,
+          id: `notion-${idMap.get(trade.id)!.replace(/-/g, '')}`,
+        }));
+      await upsertTrades(updatedBatch);
 
       const pushed = pushRes.data.created.length;
       const msg = `Pushed ${pushed} local trade${pushed === 1 ? '' : 's'} to Notion`;

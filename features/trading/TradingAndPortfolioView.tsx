@@ -83,6 +83,7 @@ export function TradingAndPortfolioView({
   const trades = useFinanceStore((s) => s.trades);
   const holdings = useFinanceStore((s) => s.holdings);
   const upsertTrade = useFinanceStore((s) => s.upsertTrade);
+  const upsertTrades = useFinanceStore((s) => s.upsertTrades);
   const upsertHolding = useFinanceStore((s) => s.upsertHolding);
   const deleteTrade = useFinanceStore((s) => s.deleteTrade);
   const deleteHolding = useFinanceStore((s) => s.deleteHolding);
@@ -136,16 +137,24 @@ export function TradingAndPortfolioView({
     if (!authToken || !apiBaseUrl) return;
     let active = true;
     void fetchNotionStatus({ baseUrl: apiBaseUrl, token: authToken }).then(
-      (res) => {
-        if (active && res.ok) {
-          setNotionStatus(res.data);
+      async (res) => {
+        if (!active || !res.ok) return;
+        setNotionStatus(res.data);
+        if (res.data.connected && res.data.autoSync) {
+          const pullRes = await pullTradesFromNotionBackend({
+            baseUrl: apiBaseUrl,
+            token: authToken,
+          });
+          if (active && pullRes.ok && pullRes.data.trades.length > 0) {
+            await upsertTrades(pullRes.data.trades);
+          }
         }
       }
     );
     return () => {
       active = false;
     };
-  }, [authToken, apiBaseUrl]);
+  }, [authToken, apiBaseUrl, upsertTrades]);
 
   const now = useMemo(() => new Date(), []);
   const todayIso = toISODateString(now);
@@ -226,9 +235,7 @@ export function TradingAndPortfolioView({
         }
         return;
       }
-      for (const item of res.data.trades) {
-        await upsertTrade(item);
-      }
+      await upsertTrades(res.data.trades);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setToast(
         `Synced ${res.data.trades.length} trade${
@@ -392,6 +399,11 @@ export function TradingAndPortfolioView({
                     }
                     style={{ marginTop: 2 }}
                   />
+                  <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
+                    All-time ({trades.length}):{' '}
+                    {analytics.totalPnlPaise >= 0 ? '+' : ''}
+                    {formatCurrency(analytics.totalPnlPaise)}
+                  </Text>
                 </View>
                 <View style={[styles.metricCol, { alignItems: 'flex-end' }]}>
                   <Text style={[typography.caption, { color: colors.muted }]}>
