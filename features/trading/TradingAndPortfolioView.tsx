@@ -103,6 +103,7 @@ export function TradingAndPortfolioView({
   const upsertTrades = useFinanceStore((s) => s.upsertTrades);
   const upsertHolding = useFinanceStore((s) => s.upsertHolding);
   const deleteTrade = useFinanceStore((s) => s.deleteTrade);
+  const deleteTrades = useFinanceStore((s) => s.deleteTrades);
   const deleteHolding = useFinanceStore((s) => s.deleteHolding);
 
   const tradingActive =
@@ -219,27 +220,32 @@ export function TradingAndPortfolioView({
           return;
         }
 
-        const { added, updated, changed } = diffNotionSyncedTrades(
+        const { added, updated, changed, removedIds } = diffNotionSyncedTrades(
           pullRes.data.trades,
           tradesRef.current
         );
 
-        if (changed.length > 0) {
-          await upsertTrades(changed);
+        if (changed.length > 0 || removedIds.length > 0) {
+          if (changed.length > 0) {
+            await upsertTrades(changed);
+          }
+          if (removedIds.length > 0) {
+            await deleteTrades(removedIds);
+          }
           void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          if (added.length > 0 && updated.length === 0) {
+          if (removedIds.length > 0 && changed.length === 0) {
+            setToast(
+              `Removed ${removedIds.length} deleted Notion trade${
+                removedIds.length === 1 ? '' : 's'
+              }`
+            );
+          } else if (added.length > 0 && updated.length === 0 && removedIds.length === 0) {
             setToast(
               `Synced ${added.length} new trade${added.length === 1 ? '' : 's'} from Notion`
             );
-          } else if (added.length > 0) {
-            setToast(
-              `Synced ${added.length} new & ${updated.length} updated trade${
-                changed.length === 1 ? '' : 's'
-              } from Notion`
-            );
           } else {
             setToast(
-              `Updated ${updated.length} trade${updated.length === 1 ? '' : 's'} from Notion`
+              `Synced Notion (${added.length} new, ${updated.length} updated, ${removedIds.length} removed)`
             );
           }
         } else if (!silent) {
@@ -254,7 +260,7 @@ export function TradingAndPortfolioView({
         if (!silent) setNotionSyncing(false);
       }
     },
-    [authToken, apiBaseUrl, upsertTrades]
+    [authToken, apiBaseUrl, upsertTrades, deleteTrades]
   );
 
   useEffect(() => {

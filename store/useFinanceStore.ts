@@ -195,6 +195,7 @@ interface FinanceStoreState {
   upsertTrade: (trade: TradeEntry) => Promise<TradeEntry>;
   upsertTrades: (trades: TradeEntry[]) => Promise<TradeEntry[]>;
   deleteTrade: (tradeId: string) => Promise<void>;
+  deleteTrades: (tradeIds: string[]) => Promise<void>;
   withdrawTradingProfitToBudget: (input: {
     amountPaise: number;
     note?: string;
@@ -1318,6 +1319,18 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     await repo.deleteTrade(tradeId);
     set((state) => ({
       trades: state.trades.filter((t) => t.id !== tradeId),
+    }));
+  },
+
+  deleteTrades: async (tradeIds) => {
+    if (tradeIds.length === 0) return;
+    const repo = await getLocalFinanceRepository();
+    for (const id of tradeIds) {
+      await repo.deleteTrade(id);
+    }
+    const idSet = new Set(tradeIds);
+    set((state) => ({
+      trades: state.trades.filter((t) => !idSet.has(t.id)),
     }));
   },
 

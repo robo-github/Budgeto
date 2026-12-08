@@ -17,6 +17,7 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BottomSheet, Button, Card, Chip, ToggleRow } from '@/components';
 import {
   connectNotionJournal,
+  diffNotionSyncedTrades,
   disconnectNotionJournal,
   extractNotionDatabaseId,
   NotionJournalStatus,
@@ -50,6 +51,7 @@ export function NotionJournalSheet({
   const apiBaseUrl = useAuthStore((s) => s.apiBaseUrl);
   const trades = useFinanceStore((s) => s.trades);
   const upsertTrades = useFinanceStore((s) => s.upsertTrades);
+  const deleteTrades = useFinanceStore((s) => s.deleteTrades);
 
   const [tokenInput, setTokenInput] = useState('');
   const [databaseInput, setDatabaseInput] = useState(
@@ -96,7 +98,16 @@ export function NotionJournalSheet({
       return false;
     }
 
-    await upsertTrades(pullRes.data.trades);
+    const { changed, removedIds } = diffNotionSyncedTrades(
+      pullRes.data.trades,
+      trades
+    );
+    if (changed.length > 0) {
+      await upsertTrades(changed);
+    }
+    if (removedIds.length > 0) {
+      await deleteTrades(removedIds);
+    }
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const count = pullRes.data.trades.length;
     const countText =

@@ -520,8 +520,9 @@ function hasTradeChanged(incoming: TradeEntry, current: TradeEntry): boolean {
 }
 
 /**
- * Returns only newly added or modified Notion trades compared to the local store,
- * avoiding redundant disk writes and UI re-renders during background polling.
+ * Returns newly added/modified Notion trades plus IDs of Notion-synced trades
+ * deleted in Notion (`id.startsWith('notion-')` absent from a non-truncated pull).
+ * Local manual trades (without `notion-` prefix) are never removed automatically.
  */
 export function diffNotionSyncedTrades(
   incoming: TradeEntry[],
@@ -530,8 +531,10 @@ export function diffNotionSyncedTrades(
   added: TradeEntry[];
   updated: TradeEntry[];
   changed: TradeEntry[];
+  removedIds: string[];
 } {
   const existingById = new Map(existing.map((t) => [t.id, t]));
+  const incomingIds = new Set(incoming.map((t) => t.id));
   const added: TradeEntry[] = [];
   const updated: TradeEntry[] = [];
 
@@ -544,9 +547,18 @@ export function diffNotionSyncedTrades(
     }
   }
 
+  // Only prune missing Notion rows when query wasn't truncated at 500-row page cap
+  const removedIds: string[] =
+    incoming.length < 490
+      ? existing
+          .filter((t) => t.id.startsWith('notion-') && !incomingIds.has(t.id))
+          .map((t) => t.id)
+      : [];
+
   return {
     added,
     updated,
     changed: [...added, ...updated],
+    removedIds,
   };
 }

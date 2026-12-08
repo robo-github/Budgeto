@@ -211,5 +211,18 @@ describe('Notion Trade Journal integration helpers', () => {
     expect(withNewAndEdited.added.map((t) => t.symbol)).toEqual(['TCS']);
     expect(withNewAndEdited.updated.map((t) => t.symbol)).toEqual(['INFY']);
     expect(withNewAndEdited.changed).toHaveLength(2);
+    expect(withNewAndEdited.removedIds).toEqual([]);
+
+    // Deleted entry in Notion should mark missing notion-* IDs for removal, but keep manual local entries
+    const localManual: TradeEntry = {
+      ...existing[0]!,
+      id: 'local-manual-1',
+      symbol: 'RELIANCE',
+    };
+    const afterDelete = diffNotionSyncedTrades(
+      [existing[1]!],
+      [existing[0]!, existing[1]!, localManual]
+    );
+    expect(afterDelete.removedIds).toEqual(['notion-1']);
   });
 });
