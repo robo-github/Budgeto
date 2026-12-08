@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import {
   AmountText,
@@ -47,9 +47,13 @@ import {
   analyzeTrades,
   computeMonthBucketSummaries,
   estimateMonthlyInvestmentPaise,
+  filterTradesByDateRange,
   getInvestmentPlanScheduleLabel,
+  getPresetDateBounds,
   HOLDING_TYPE_META,
+  isValidIsoDate,
   summarizeHoldings,
+  TradeDateFilterPreset,
 } from '@/lib/calculations';
 import {
   formatCurrency,
@@ -291,25 +295,64 @@ export function TradingAndPortfolioView({
   const [selectedCalendarMonth, setSelectedCalendarMonth] = useState<
     string | null
   >(null);
+  const [datePreset, setDatePreset] =
+    useState<TradeDateFilterPreset>('all_time');
+  const [customStartDate, setCustomStartDate] = useState(
+    `${currentMonthKey}-01`
+  );
+  const [customEndDate, setCustomEndDate] = useState(todayIso);
+
+  const filteredTrades = useMemo(
+    () =>
+      filterTradesByDateRange({
+        trades,
+        preset: datePreset,
+        todayIso,
+        customStartIso: customStartDate,
+        customEndIso: customEndDate,
+      }),
+    [trades, datePreset, todayIso, customStartDate, customEndDate]
+  );
 
   const sortedTrades = useMemo(
     () =>
-      [...trades].sort((a, b) =>
+      [...filteredTrades].sort((a, b) =>
         `${b.date}-${b.createdAt}`.localeCompare(`${a.date}-${a.createdAt}`)
       ),
-    [trades]
+    [filteredTrades]
   );
+
+  const allTradesNewestMonthKey = useMemo(() => {
+    let latestDate = '';
+    for (const t of trades) {
+      if (t.date > latestDate) latestDate = t.date;
+    }
+    return latestDate ? toMonthKey(latestDate) : currentMonthKey;
+  }, [trades, currentMonthKey]);
 
   const activeCalendarMonth = useMemo(() => {
     if (selectedCalendarMonth) return selectedCalendarMonth;
+    if (datePreset === 'this_week' || datePreset === 'this_month') {
+      return currentMonthKey;
+    }
+    if (datePreset === 'custom' && isValidIsoDate(customEndDate)) {
+      return toMonthKey(customEndDate.trim());
+    }
     const hasCurrentMonthTrades = trades.some(
       (t) => toMonthKey(t.date) === currentMonthKey
     );
-    if (!hasCurrentMonthTrades && sortedTrades[0]) {
-      return toMonthKey(sortedTrades[0].date);
+    if (!hasCurrentMonthTrades && trades.length > 0) {
+      return allTradesNewestMonthKey;
     }
     return currentMonthKey;
-  }, [selectedCalendarMonth, trades, currentMonthKey, sortedTrades]);
+  }, [
+    selectedCalendarMonth,
+    datePreset,
+    customEndDate,
+    trades,
+    currentMonthKey,
+    allTradesNewestMonthKey,
+  ]);
 
   const tradingBucketSummary = useMemo(() => {
     const summaries = computeMonthBucketSummaries({
@@ -339,6 +382,49 @@ export function TradingAndPortfolioView({
       todayIso,
     ]
   );
+
+  const filteredAnalytics = useMemo(
+    () =>
+      analyzeTrades({
+        trades: filteredTrades,
+        monthlyTradingCapPaise: settings.monthlyTradingCapPaise,
+        monthlyMaxLossPaise: settings.monthlyMaxLossPaise ?? 150_000,
+        currentMonthKey,
+        todayIso,
+      }),
+    [
+      filteredTrades,
+      settings.monthlyTradingCapPaise,
+      settings.monthlyMaxLossPaise,
+      currentMonthKey,
+      todayIso,
+    ]
+  );
+
+  const activeRangeBounds = useMemo(
+    () =>
+      getPresetDateBounds({
+        preset: datePreset,
+        todayIso,
+        customStartIso: customStartDate,
+        customEndIso: customEndDate,
+      }),
+    [datePreset, todayIso, customStartDate, customEndDate]
+  );
+
+  const handleSelectDatePreset = (nextPreset: TradeDateFilterPreset) => {
+    setDatePreset(nextPreset);
+    setSelectedCalendarMonth(null);
+    setVisibleTradesLimit(25);
+    if (nextPreset === 'custom' && sortedTrades.length === 0 && trades.length > 0) {
+      const oldest = trades.reduce(
+        (min, t) => (t.date < min ? t.date : min),
+        trades[0]!.date
+      );
+      setCustomStartDate(oldest);
+      setCustomEndDate(todayIso);
+    }
+  };
 
   const portfolio = useMemo(() => summarizeHoldings(holdings), [holdings]);
 
@@ -383,32 +469,32 @@ export function TradingAndPortfolioView({
 
   const winLossSlices = useMemo(() => {
     const out: { id: string; label: string; value: number; color: string }[] = [];
-    if (analytics.winCount > 0) {
+    if (filteredAnalytics.winCount > 0) {
       out.push({
         id: 'wins',
         label: 'Wins',
-        value: analytics.winCount,
+        value: filteredAnalytics.winCount,
         color: colors.success,
       });
     }
-    if (analytics.lossCount > 0) {
+    if (filteredAnalytics.lossCount > 0) {
       out.push({
         id: 'losses',
         label: 'Losses',
-        value: analytics.lossCount,
+        value: filteredAnalytics.lossCount,
         color: colors.danger,
       });
     }
-    if (analytics.breakevenCount > 0) {
+    if (filteredAnalytics.breakevenCount > 0) {
       out.push({
         id: 'even',
         label: 'Breakeven',
-        value: analytics.breakevenCount,
+        value: filteredAnalytics.breakevenCount,
         color: colors.muted,
       });
     }
     return out;
-  }, [analytics, colors]);
+  }, [filteredAnalytics, colors]);
 
   return (
     <LuxuryCanvas>
@@ -478,6 +564,117 @@ export function TradingAndPortfolioView({
               </Card>
             ) : null}
 
+            {/* Date Range Filter Bar */}
+            <View style={{ gap: 8 }}>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterChipsRow}
+              >
+                {(
+                  [
+                    { key: 'all_time', label: 'All Time' },
+                    { key: 'this_week', label: 'This Week' },
+                    { key: 'this_month', label: 'This Month' },
+                    { key: 'this_year', label: 'This Year' },
+                    { key: 'custom', label: 'Custom Range' },
+                  ] as { key: TradeDateFilterPreset; label: string }[]
+                ).map((item) => (
+                  <Chip
+                    key={item.key}
+                    label={item.label}
+                    selected={datePreset === item.key}
+                    onPress={() => handleSelectDatePreset(item.key)}
+                  />
+                ))}
+              </ScrollView>
+
+              {datePreset === 'custom' ? (
+                <Card glass>
+                  <View style={styles.customRangeHeader}>
+                    <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                      Custom Date Range
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        setCustomStartDate(`${currentMonthKey}-01`);
+                        setCustomEndDate(todayIso);
+                      }}
+                      hitSlop={8}
+                    >
+                      <Text style={[typography.caption, { color: colors.periwinkle }]}>
+                        Reset
+                      </Text>
+                    </Pressable>
+                  </View>
+                  <View style={styles.customRangeInputsRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[typography.caption, { color: colors.muted }]}>
+                        From (YYYY-MM-DD)
+                      </Text>
+                      <TextInput
+                        value={customStartDate}
+                        onChangeText={setCustomStartDate}
+                        placeholder="2026-10-01"
+                        placeholderTextColor={colors.muted}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        style={[
+                          styles.dateInput,
+                          typography.bodyMedium,
+                          {
+                            color: colors.text,
+                            borderColor: isValidIsoDate(customStartDate)
+                              ? colors.border
+                              : colors.danger,
+                            backgroundColor: colors.surfaceElevated,
+                            borderRadius: radii.sm,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[typography.caption, { color: colors.muted }]}>
+                        To (YYYY-MM-DD)
+                      </Text>
+                      <TextInput
+                        value={customEndDate}
+                        onChangeText={setCustomEndDate}
+                        placeholder={todayIso}
+                        placeholderTextColor={colors.muted}
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        style={[
+                          styles.dateInput,
+                          typography.bodyMedium,
+                          {
+                            color: colors.text,
+                            borderColor: isValidIsoDate(customEndDate)
+                              ? colors.border
+                              : colors.danger,
+                            backgroundColor: colors.surfaceElevated,
+                            borderRadius: radii.sm,
+                          },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                  {activeRangeBounds.startIso && activeRangeBounds.endIso ? (
+                    <Text
+                      style={[
+                        typography.caption,
+                        { color: colors.muted, marginTop: 6 },
+                      ]}
+                    >
+                      Showing {filteredTrades.length} trade
+                      {filteredTrades.length === 1 ? '' : 's'} ({formatDisplayDate(activeRangeBounds.startIso)} –{' '}
+                      {formatDisplayDate(activeRangeBounds.endIso)})
+                    </Text>
+                  ) : null}
+                </Card>
+              ) : null}
+            </View>
+
             {/* Trading Performance Hero & 6-KPI Overview */}
             <Card glass>
               <View style={styles.rowBetween}>
@@ -509,11 +706,11 @@ export function TradingAndPortfolioView({
                     Net Profit
                   </Text>
                   <AmountText
-                    amountPaise={analytics.totalPnlPaise}
+                    amountPaise={filteredAnalytics.totalPnlPaise}
                     showPlusSign
                     variant="title"
                     color={
-                      analytics.totalPnlPaise >= 0 ? colors.success : colors.danger
+                      filteredAnalytics.totalPnlPaise >= 0 ? colors.success : colors.danger
                     }
                     style={{ marginTop: 2 }}
                   />
@@ -529,16 +726,16 @@ export function TradingAndPortfolioView({
                     Gross P&L
                   </Text>
                   <AmountText
-                    amountPaise={analytics.grossPnlPaise}
+                    amountPaise={filteredAnalytics.grossPnlPaise}
                     showPlusSign
                     variant="heading"
                     color={
-                      analytics.grossPnlPaise >= 0 ? colors.success : colors.danger
+                      filteredAnalytics.grossPnlPaise >= 0 ? colors.success : colors.danger
                     }
                     style={{ marginTop: 4 }}
                   />
                   <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
-                    Charges: {formatCurrency(analytics.totalChargesPaise)}
+                    Charges: {formatCurrency(filteredAnalytics.totalChargesPaise)}
                   </Text>
                 </View>
               </View>
@@ -559,11 +756,11 @@ export function TradingAndPortfolioView({
                     Total Trades
                   </Text>
                   <Text style={[typography.heading, { color: colors.text, marginTop: 2 }]}>
-                    {analytics.totalTrades}
+                    {filteredAnalytics.totalTrades}
                   </Text>
                   <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
-                    {analytics.winCount}W • {analytics.lossCount}L
-                    {analytics.breakevenCount > 0 ? ` • ${analytics.breakevenCount}E` : ''}
+                    {filteredAnalytics.winCount}W • {filteredAnalytics.lossCount}L
+                    {filteredAnalytics.breakevenCount > 0 ? ` • ${filteredAnalytics.breakevenCount}E` : ''}
                   </Text>
                 </View>
 
@@ -585,16 +782,16 @@ export function TradingAndPortfolioView({
                       typography.heading,
                       {
                         color:
-                          analytics.winRatePercent >= 50
+                          filteredAnalytics.winRatePercent >= 50
                             ? colors.success
-                            : analytics.totalTrades > 0
+                            : filteredAnalytics.totalTrades > 0
                               ? colors.warning
                               : colors.text,
                         marginTop: 2,
                       },
                     ]}
                   >
-                    {analytics.winRatePercent}%
+                    {filteredAnalytics.winRatePercent}%
                   </Text>
                   <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
                     Today:{' '}
@@ -618,14 +815,14 @@ export function TradingAndPortfolioView({
                     Total Profit
                   </Text>
                   <AmountText
-                    amountPaise={analytics.totalProfitPaise}
+                    amountPaise={filteredAnalytics.totalProfitPaise}
                     showPlusSign
                     variant="heading"
                     color={colors.success}
                     style={{ marginTop: 2 }}
                   />
                   <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
-                    Avg win: {formatCurrency(analytics.avgWinPaise)}
+                    Avg win: {formatCurrency(filteredAnalytics.avgWinPaise)}
                   </Text>
                 </View>
 
@@ -644,18 +841,18 @@ export function TradingAndPortfolioView({
                   </Text>
                   <AmountText
                     amountPaise={
-                      analytics.totalLossPaise > 0 ? -analytics.totalLossPaise : 0
+                      filteredAnalytics.totalLossPaise > 0 ? -filteredAnalytics.totalLossPaise : 0
                     }
                     variant="heading"
                     color={
-                      analytics.totalLossPaise > 0 ? colors.danger : colors.muted
+                      filteredAnalytics.totalLossPaise > 0 ? colors.danger : colors.muted
                     }
                     style={{ marginTop: 2 }}
                   />
                   <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
                     Max loss:{' '}
-                    {analytics.biggestLossPaise > 0
-                      ? formatCurrency(-analytics.biggestLossPaise)
+                    {filteredAnalytics.biggestLossPaise > 0
+                      ? formatCurrency(-filteredAnalytics.biggestLossPaise)
                       : formatCurrency(0)}
                   </Text>
                 </View>
@@ -697,7 +894,7 @@ export function TradingAndPortfolioView({
 
             {/* Daily P&L Heatmap Calendar */}
             <TradingCalendarCard
-              trades={trades}
+              trades={filteredTrades}
               monthKey={activeCalendarMonth}
               currentMonthKey={currentMonthKey}
               onChangeMonth={setSelectedCalendarMonth}
@@ -786,7 +983,7 @@ export function TradingAndPortfolioView({
             {/* Key Trading Stats card removed/merged into clean Trading Overview KPI tiles above */}
 
             {/* Charts: Cumulative P&L Line + Monthly Bars + Win/Loss Donut */}
-            {trades.length > 0 ? (
+            {filteredTrades.length > 0 ? (
               <>
                 <Card glass>
                   <Text style={[typography.heading, { color: colors.text }]}>
@@ -794,12 +991,12 @@ export function TradingAndPortfolioView({
                   </Text>
                   <View style={{ marginTop: spacing.md }}>
                     <LineChart
-                      data={analytics.cumulativeSeries.map((pt) => ({
+                      data={filteredAnalytics.cumulativeSeries.map((pt) => ({
                         label: formatDisplayDate(pt.date),
                         value: pt.cumulativePnlPaise,
                       }))}
                       lineColor={
-                        analytics.totalPnlPaise >= 0
+                        filteredAnalytics.totalPnlPaise >= 0
                           ? colors.success
                           : colors.danger
                       }
@@ -864,7 +1061,7 @@ export function TradingAndPortfolioView({
                     >
                       <DonutChart
                         slices={winLossSlices}
-                        centerTitle={`${analytics.winRatePercent}%`}
+                        centerTitle={`${filteredAnalytics.winRatePercent}%`}
                         centerSubtitle="Win rate"
                       />
                     </View>
@@ -874,7 +1071,7 @@ export function TradingAndPortfolioView({
             ) : null}
 
             {/* Rule-based Insights */}
-            {analytics.insights.length > 0 ? (
+            {filteredAnalytics.insights.length > 0 ? (
               <Card glass>
                 <View style={styles.rowCenter}>
                   <Lightbulb size={18} color={colors.warning} />
@@ -888,7 +1085,7 @@ export function TradingAndPortfolioView({
                   </Text>
                 </View>
                 <View style={{ marginTop: spacing.sm, gap: 6 }}>
-                  {analytics.insights.map((insight, idx) => (
+                  {filteredAnalytics.insights.map((insight, idx) => (
                     <Text
                       key={idx}
                       style={[typography.body, { color: colors.muted }]}
@@ -1522,6 +1719,27 @@ const styles = StyleSheet.create({
   miniBadgeText: {
     fontSize: 10.5,
     fontWeight: '700',
+  },
+  filterChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  customRangeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 8,
+  },
+  customRangeInputsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  dateInput: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginTop: 4,
   },
 });
 

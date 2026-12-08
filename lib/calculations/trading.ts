@@ -330,6 +330,118 @@ export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
   return `${yy}-${mm}`;
 }
 
+export type TradeDateFilterPreset =
+  | 'all_time'
+  | 'this_week'
+  | 'this_month'
+  | 'this_year'
+  | 'custom';
+
+export function isValidIsoDate(raw: string): boolean {
+  const clean = raw.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return false;
+  const [yStr, mStr, dStr] = clean.split('-');
+  const y = Number(yStr);
+  const m = Number(mStr);
+  const d = Number(dStr);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
+function formatUtcDateIso(dt: Date): string {
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Returns inclusive YYYY-MM-DD date bounds for the selected journal filter preset.
+ * Week boundaries follow a Monday-to-Sunday schedule matching the trading calendar.
+ */
+export function getPresetDateBounds(params: {
+  preset: TradeDateFilterPreset;
+  todayIso: string;
+  customStartIso?: string;
+  customEndIso?: string;
+}): { startIso: string | null; endIso: string | null } {
+  const { preset, todayIso, customStartIso, customEndIso } = params;
+
+  if (preset === 'all_time') {
+    return { startIso: null, endIso: null };
+  }
+
+  if (preset === 'this_week') {
+    const [yStr = '2026', mStr = '01', dStr = '01'] = todayIso.split('-');
+    const anchor = new Date(
+      Date.UTC(Number(yStr) || 2026, (Number(mStr) || 1) - 1, Number(dStr) || 1)
+    );
+    const weekdayMon0 = (anchor.getUTCDay() + 6) % 7;
+    const monday = new Date(anchor);
+    monday.setUTCDate(anchor.getUTCDate() - weekdayMon0);
+    const sunday = new Date(monday);
+    sunday.setUTCDate(monday.getUTCDate() + 6);
+    return {
+      startIso: formatUtcDateIso(monday),
+      endIso: formatUtcDateIso(sunday),
+    };
+  }
+
+  if (preset === 'this_month') {
+    const [yStr = '2026', mStr = '01'] = todayIso.split('-');
+    const y = Number(yStr) || 2026;
+    const m = Number(mStr) || 1;
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    const mm = String(m).padStart(2, '0');
+    return {
+      startIso: `${y}-${mm}-01`,
+      endIso: `${y}-${mm}-${String(lastDay).padStart(2, '0')}`,
+    };
+  }
+
+  if (preset === 'this_year') {
+    const year = todayIso.slice(0, 4);
+    return {
+      startIso: `${year}-01-01`,
+      endIso: `${year}-12-31`,
+    };
+  }
+
+  const start =
+    customStartIso && isValidIsoDate(customStartIso)
+      ? customStartIso.trim()
+      : null;
+  const end =
+    customEndIso && isValidIsoDate(customEndIso) ? customEndIso.trim() : null;
+
+  if (start && end && start > end) {
+    return { startIso: end, endIso: start };
+  }
+  return { startIso: start, endIso: end };
+}
+
+export function filterTradesByDateRange(params: {
+  trades: TradeEntry[];
+  preset: TradeDateFilterPreset;
+  todayIso: string;
+  customStartIso?: string;
+  customEndIso?: string;
+}): TradeEntry[] {
+  const { startIso, endIso } = getPresetDateBounds(params);
+  if (!startIso && !endIso) {
+    return params.trades;
+  }
+  return params.trades.filter((t) => {
+    if (startIso && t.date < startIso) return false;
+    if (endIso && t.date > endIso) return false;
+    return true;
+  });
+}
+
 export function buildMonthlyTradeCalendar(params: {
   trades: TradeEntry[];
   monthKey: string;

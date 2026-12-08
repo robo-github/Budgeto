@@ -3,8 +3,10 @@ import {
   buildMonthlyTradeCalendar,
   computeTradeRealizedPnlPaise,
   estimateMonthlyInvestmentPaise,
+  filterTradesByDateRange,
   getInvestmentPlanScheduleLabel,
   getNextSipDueInfo,
+  getPresetDateBounds,
   shiftMonthKey,
   summarizeHoldings,
 } from '@/lib/calculations';
@@ -187,6 +189,79 @@ describe('Trading journal analytics & long-term holdings calculations', () => {
     expect(oct14?.tradeCount).toBe(2);
     expect(oct14?.netPnlPaise).toBe(-404_625);
     expect(oct14?.grossPnlPaise).toBe(-399_625);
+  });
+
+  it('filters trades by all_time, this_week, this_month, this_year, and custom range presets', () => {
+    const makeTrade = (id: string, date: string): TradeEntry => ({
+      id,
+      date,
+      instrument: 'stock',
+      symbol: id.toUpperCase(),
+      side: 'buy',
+      quantity: 1,
+      entryPricePaise: 10_000,
+      exitPricePaise: 12_000,
+      chargesPaise: 100,
+      realizedPnlPaise: 1_900,
+      tag: 'intraday',
+      createdAt: `${date}T10:00:00Z`,
+    });
+
+    const sampleTrades = [
+      makeTrade('t_prev_yr', '2025-12-20'),
+      makeTrade('t_oct', '2026-10-15'),
+      makeTrade('t_dec_1', '2026-12-01'),
+      makeTrade('t_week_mon', '2026-12-07'),
+      makeTrade('t_week_tue', '2026-12-08'),
+    ];
+
+    // Dec 8, 2026 is Tuesday -> week is 2026-12-07 (Mon) .. 2026-12-13 (Sun)
+    expect(
+      getPresetDateBounds({ preset: 'this_week', todayIso: '2026-12-08' })
+    ).toEqual({ startIso: '2026-12-07', endIso: '2026-12-13' });
+
+    expect(
+      filterTradesByDateRange({
+        trades: sampleTrades,
+        preset: 'all_time',
+        todayIso: '2026-12-08',
+      })
+    ).toHaveLength(5);
+
+    expect(
+      filterTradesByDateRange({
+        trades: sampleTrades,
+        preset: 'this_week',
+        todayIso: '2026-12-08',
+      }).map((t) => t.id)
+    ).toEqual(['t_week_mon', 't_week_tue']);
+
+    expect(
+      filterTradesByDateRange({
+        trades: sampleTrades,
+        preset: 'this_month',
+        todayIso: '2026-12-08',
+      }).map((t) => t.id)
+    ).toEqual(['t_dec_1', 't_week_mon', 't_week_tue']);
+
+    expect(
+      filterTradesByDateRange({
+        trades: sampleTrades,
+        preset: 'this_year',
+        todayIso: '2026-12-08',
+      }).map((t) => t.id)
+    ).toEqual(['t_oct', 't_dec_1', 't_week_mon', 't_week_tue']);
+
+    // Custom range handles reversed inputs gracefully
+    expect(
+      filterTradesByDateRange({
+        trades: sampleTrades,
+        preset: 'custom',
+        todayIso: '2026-12-08',
+        customStartIso: '2026-12-07',
+        customEndIso: '2026-10-01',
+      }).map((t) => t.id)
+    ).toEqual(['t_oct', 't_dec_1', 't_week_mon']);
   });
 
   it('summarizes long-term holdings portfolio, total gain, and allocation percentages', () => {
