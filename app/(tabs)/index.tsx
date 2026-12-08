@@ -6,7 +6,6 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  BellRing,
   Bike,
   CandlestickChart,
   CheckCircle2,
@@ -59,10 +58,6 @@ import {
   toISODateString,
   toMonthKey,
 } from '@/lib/formatters';
-import {
-  sendTestNotification,
-  syncRollingNotifications,
-} from '@/lib/notifications';
 import { LoanPaymentUndoPayload, useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import { Loan } from '@/types';
@@ -89,7 +84,6 @@ export default function HomeScreen() {
   const goals = useFinanceStore((s) => s.goals);
   const loans = useFinanceStore((s) => s.loans);
   const holdings = useFinanceStore((s) => s.holdings);
-  const recurringExpenses = useFinanceStore((s) => s.recurringExpenses);
   const confirmSalaryStream = useFinanceStore((s) => s.confirmSalaryStream);
   const markLoanEmiPaid = useFinanceStore((s) => s.markLoanEmiPaid);
   const undoLoanPayment = useFinanceStore((s) => s.undoLoanPayment);
@@ -204,13 +198,13 @@ export default function HomeScreen() {
     const nextDueDateLabel = nextDue
       ? nextDue.cadence === 'yearly' && nextDue.dueMonth
         ? new Date(
-            now.getFullYear(),
-            nextDue.dueMonth - 1,
-            nextDue.dueDay
-          ).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+          now.getFullYear(),
+          nextDue.dueMonth - 1,
+          nextDue.dueDay
+        ).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
         : `${nextDue.dueDay} ${now.toLocaleDateString('en-IN', {
-            month: 'short',
-          })}`
+          month: 'short',
+        })}`
       : undefined;
 
     const emiStatus = getEmiFundingStatus({
@@ -266,17 +260,16 @@ export default function HomeScreen() {
         (inc.source === 'gig'
           ? `${inc.gigDetails?.platform ?? 'Gig'} delivery`
           : `${inc.source.charAt(0).toUpperCase()}${inc.source.slice(1)}`),
-      subtitle: `${
-        inc.isStable ?? inc.source === 'salary' ? 'Stable' : 'Variable'
-      } • ${formatDisplayDate(inc.date)}`,
+      subtitle: `${inc.isStable ?? inc.source === 'salary' ? 'Stable' : 'Variable'
+        } • ${formatDisplayDate(inc.date)}`,
       amountPaise: inc.amountPaise,
       type: 'income' as const,
       icon:
         inc.source === 'gig'
           ? 'bike'
           : inc.source === 'gift'
-          ? 'gift'
-          : 'briefcase',
+            ? 'gift'
+            : 'briefcase',
       color: colors.success,
     }));
 
@@ -311,35 +304,6 @@ export default function HomeScreen() {
         )})`
       );
     }
-  };
-
-  const handleTestNotification = async () => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    // Sync scheduled reminders first so cancelAllScheduledNotificationsAsync never clears the test alert
-    const scheduledCount = await syncRollingNotifications({
-      settings,
-      loans,
-      incomeStreams,
-      holdings,
-      recurringExpenses,
-      requestPermissionIfNeeded: true,
-    });
-    const result = await sendTestNotification();
-    if (!result.ok) {
-      setSnackbarMessage(
-        result.reason === 'permission_denied'
-          ? 'Allow notification permissions in Android/iOS Settings for Budgeto'
-          : result.reason === 'web_unsupported'
-            ? 'Notification alerts trigger natively on Android and iOS devices'
-            : result.errorMessage || 'Could not send test notification right now'
-      );
-      return;
-    }
-    setSnackbarMessage(
-      scheduledCount > 0
-        ? `Test notification sent (${scheduledCount} upcoming alerts synced)`
-        : 'Test notification sent — check your notification tray'
-    );
   };
 
   const displayName = settings.userName || authUser?.name || 'Budgeto User';
@@ -396,30 +360,17 @@ export default function HomeScreen() {
                   </View>
                 </View>
 
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Pressable
-                    onPress={() => void handleTestNotification()}
-                    accessibilityRole="button"
-                    accessibilityLabel="Test notification"
-                    style={[
-                      styles.glassIconBtn,
-                      { minWidth: minTouchTarget, minHeight: minTouchTarget },
-                    ]}
-                  >
-                    <BellRing size={19} color={colors.white} />
-                  </Pressable>
-                  <Pressable
-                    onPress={() => router.push('/settings')}
-                    accessibilityRole="button"
-                    accessibilityLabel="Open settings"
-                    style={[
-                      styles.glassIconBtn,
-                      { minWidth: minTouchTarget, minHeight: minTouchTarget },
-                    ]}
-                  >
-                    <SettingsIcon size={20} color={colors.white} />
-                  </Pressable>
-                </View>
+                <Pressable
+                  onPress={() => router.push('/settings')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open settings"
+                  style={[
+                    styles.glassIconBtn,
+                    { minWidth: minTouchTarget, minHeight: minTouchTarget },
+                  ]}
+                >
+                  <SettingsIcon size={20} color={colors.white} />
+                </Pressable>
               </View>
 
               {/* Centered Hero Balance */}
@@ -793,82 +744,82 @@ export default function HomeScreen() {
               {monthStats.upcomingLoans.length > 0 ? (
                 <Card glass style={{ marginTop: spacing.md }}>
                   <View style={{ gap: spacing.md }}>
-                  {monthStats.upcomingLoans.map((loan) => (
-                    <View key={loan.id} style={styles.emiRow}>
-                      <Pressable
-                        onPress={() =>
-                          router.push({
-                            pathname: '/loan/[id]',
-                            params: { id: loan.id },
-                          })
-                        }
-                        style={{ flex: 1 }}
-                      >
-                        <Text
-                          style={[
-                            typography.bodySemibold,
-                            { color: colors.text },
-                          ]}
+                    {monthStats.upcomingLoans.map((loan) => (
+                      <View key={loan.id} style={styles.emiRow}>
+                        <Pressable
+                          onPress={() =>
+                            router.push({
+                              pathname: '/loan/[id]',
+                              params: { id: loan.id },
+                            })
+                          }
+                          style={{ flex: 1 }}
                         >
-                          {loan.name}
-                        </Text>
-                        <Text
+                          <Text
+                            style={[
+                              typography.bodySemibold,
+                              { color: colors.text },
+                            ]}
+                          >
+                            {loan.name}
+                          </Text>
+                          <Text
+                            style={[
+                              typography.caption,
+                              {
+                                color:
+                                  loan.dueStatus.status === 'overdue'
+                                    ? colors.danger
+                                    : colors.muted,
+                              },
+                            ]}
+                          >
+                            {loan.dueStatus.status === 'overdue'
+                              ? `Overdue by ${loan.dueStatus.daysOverdue}d`
+                              : loan.dueStatus.daysLeft === 0
+                                ? 'Due today'
+                                : `Due in ${loan.dueStatus.daysLeft}d`}{' '}
+                            • {formatDisplayDate(loan.dueStatus.dueDateIso)}
+                          </Text>
+                        </Pressable>
+                        <AmountText
+                          amountPaise={loan.emiPaise}
+                          variant="bodySemibold"
+                          color={
+                            loan.dueStatus.status === 'overdue'
+                              ? colors.danger
+                              : colors.emis
+                          }
+                        />
+                        <Pressable
+                          onPress={async () => {
+                            const undo = await markLoanEmiPaid({ loanId: loan.id });
+                            if (undo) {
+                              void Haptics.notificationAsync(
+                                Haptics.NotificationFeedbackType.Success
+                              );
+                              setLoanUndoPayload(undo);
+                              setSnackbarMessage(`Marked ${loan.name} EMI paid`);
+                            }
+                          }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Mark ${loan.name} paid`}
                           style={[
-                            typography.caption,
+                            styles.markPaidBtn,
                             {
-                              color:
-                                loan.dueStatus.status === 'overdue'
-                                  ? colors.danger
-                                  : colors.muted,
+                              backgroundColor: colors.emisSoft,
+                              borderRadius: radii.pill,
+                              marginLeft: spacing.sm,
+                              minHeight: 36,
                             },
                           ]}
                         >
-                          {loan.dueStatus.status === 'overdue'
-                            ? `Overdue by ${loan.dueStatus.daysOverdue}d`
-                            : loan.dueStatus.daysLeft === 0
-                            ? 'Due today'
-                            : `Due in ${loan.dueStatus.daysLeft}d`}{' '}
-                          • {formatDisplayDate(loan.dueStatus.dueDateIso)}
-                        </Text>
-                      </Pressable>
-                      <AmountText
-                        amountPaise={loan.emiPaise}
-                        variant="bodySemibold"
-                        color={
-                          loan.dueStatus.status === 'overdue'
-                            ? colors.danger
-                            : colors.emis
-                        }
-                      />
-                      <Pressable
-                        onPress={async () => {
-                          const undo = await markLoanEmiPaid({ loanId: loan.id });
-                          if (undo) {
-                            void Haptics.notificationAsync(
-                              Haptics.NotificationFeedbackType.Success
-                            );
-                            setLoanUndoPayload(undo);
-                            setSnackbarMessage(`Marked ${loan.name} EMI paid`);
-                          }
-                        }}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Mark ${loan.name} paid`}
-                        style={[
-                          styles.markPaidBtn,
-                          {
-                            backgroundColor: colors.emisSoft,
-                            borderRadius: radii.pill,
-                            marginLeft: spacing.sm,
-                            minHeight: 36,
-                          },
-                        ]}
-                      >
-                        <Text style={[typography.caption, { color: colors.emis }]}>
-                          Mark paid
-                        </Text>
-                      </Pressable>
-                    </View>
-                  ))}
+                          <Text style={[typography.caption, { color: colors.emis }]}>
+                            Mark paid
+                          </Text>
+                        </Pressable>
+                      </View>
+                    ))}
                   </View>
                 </Card>
               ) : (
@@ -939,12 +890,10 @@ export default function HomeScreen() {
                           style={[typography.caption, { color: colors.muted }]}
                         >
                           {h.cadence === 'daily'
-                            ? `Daily bank invest${
-                                h.accountName ? ` • ${h.accountName}` : ''
-                              }`
-                            : `Monthly SIP • Day ${h.sipDayOfMonth ?? '—'}${
-                                h.accountName ? ` • ${h.accountName}` : ''
-                              }`}
+                            ? `Daily bank invest${h.accountName ? ` • ${h.accountName}` : ''
+                            }`
+                            : `Monthly SIP • Day ${h.sipDayOfMonth ?? '—'}${h.accountName ? ` • ${h.accountName}` : ''
+                            }`}
                         </Text>
                       </View>
                       {h.installmentPaise ? (
@@ -1214,8 +1163,7 @@ export default function HomeScreen() {
         onClose={() => setTradeSheetOpen(false)}
         onSaved={(t) =>
           setSnackbarMessage(
-            `Logged ${t.symbol} (${
-              t.realizedPnlPaise >= 0 ? '+' : ''
+            `Logged ${t.symbol} (${t.realizedPnlPaise >= 0 ? '+' : ''
             }${formatCurrency(t.realizedPnlPaise)})`
           )
         }
@@ -1242,8 +1190,7 @@ export default function HomeScreen() {
         visible={snackbarMessage !== null || lastAutoPostedCount > 0}
         message={
           snackbarMessage ??
-          `Auto-logged ${lastAutoPostedCount} recurring expense${
-            lastAutoPostedCount === 1 ? '' : 's'
+          `Auto-logged ${lastAutoPostedCount} recurring expense${lastAutoPostedCount === 1 ? '' : 's'
           }`
         }
         durationMs={loanUndoPayload ? 10000 : 4000}
@@ -1251,9 +1198,9 @@ export default function HomeScreen() {
         onAction={
           loanUndoPayload
             ? () => {
-                void undoLoanPayment(loanUndoPayload);
-                setLoanUndoPayload(null);
-              }
+              void undoLoanPayment(loanUndoPayload);
+              setLoanUndoPayload(null);
+            }
             : undefined
         }
         onDismiss={() => {

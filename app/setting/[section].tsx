@@ -1,6 +1,5 @@
 import * as LocalAuthentication from 'expo-local-authentication';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { BellRing } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -39,7 +38,6 @@ import {
 import {
   buildScheduledReminderPlan,
   requestNotificationPermissions,
-  sendTestNotification,
   syncRollingNotifications,
 } from '@/lib/notifications';
 import { getLocalFinanceRepository } from '@/repositories';
@@ -204,34 +202,6 @@ export default function SettingSectionScreen() {
           ? `Reminder enabled (${count} scheduled)`
           : 'Reminder preference saved'
         : 'Reminder disabled'
-    );
-  };
-
-  const handleTestNotification = async () => {
-    // Sync scheduled reminders first so cancelAllScheduledNotificationsAsync never clears the test alert
-    const count = await syncRollingNotifications({
-      settings,
-      loans,
-      incomeStreams,
-      holdings,
-      recurringExpenses,
-      requestPermissionIfNeeded: true,
-    });
-    const result = await sendTestNotification();
-    if (!result.ok) {
-      setToast(
-        result.reason === 'permission_denied'
-          ? 'Enable notification permissions in system settings for Budgeto'
-          : result.reason === 'web_unsupported'
-            ? 'Local notifications fire on Android and iOS builds'
-            : result.errorMessage || 'Could not trigger test notification'
-      );
-      return;
-    }
-    setToast(
-      count > 0
-        ? `Test notification sent! ${count} upcoming alerts scheduled`
-        : 'Test notification sent! Check your notification tray'
     );
   };
 
@@ -560,15 +530,6 @@ export default function SettingSectionScreen() {
                 value={settings.notifications.weeklySummary}
                 onValueChange={(v) => void handleToggleNotification('weeklySummary', v)}
               />
-
-              <View style={{ marginTop: spacing.md }}>
-                <Button
-                  label="Send Test Notification"
-                  leftIcon={<BellRing size={16} color={colors.white} />}
-                  fullWidth
-                  onPress={() => void handleTestNotification()}
-                />
-              </View>
             </Card>
 
             <Card glass>
