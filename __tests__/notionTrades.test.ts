@@ -127,4 +127,26 @@ describe('Notion Trade Journal integration helpers', () => {
     expect(Object.keys(props).sort()).toEqual(['Date', 'P&L', 'Ticker']);
     expect(props['P&L']).toEqual({ number: 995 });
   });
+
+  it('prefers rich_text Instrument symbol over serial No. title and handles Market Segment + text Quantity', () => {
+    const mapped = mapNotionPageToTrade({
+      id: '3fd552f3-0d04-80c1-9436-f7ed271a8c5e',
+      properties: {
+        'No.': { type: 'title', title: [{ plain_text: '42' }] },
+        Instrument: { type: 'rich_text', rich_text: [{ plain_text: 'WIPRO' }] },
+        'Market Segment': { type: 'select', select: { name: 'Stock' } },
+        Direction: { type: 'select', select: { name: 'LONG' } },
+        Quantity: { type: 'rich_text', rich_text: [{ plain_text: '25' }] },
+        'Net P&L': { type: 'number', number: -160 },
+        Date: { type: 'date', date: { start: '2026-10-19' } },
+      },
+    });
+
+    expect(mapped).not.toBeNull();
+    expect(mapped!.symbol).toBe('WIPRO');
+    expect(mapped!.instrument).toBe('stock');
+    expect(mapped!.side).toBe('buy');
+    expect(mapped!.quantity).toBe(25);
+    expect(mapped!.realizedPnlPaise).toBe(-16_000);
+  });
 });

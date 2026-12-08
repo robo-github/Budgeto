@@ -420,6 +420,17 @@ function readNumberValue(prop: NotionPropertyValue | undefined): number | null {
   if (prop.type === 'rollup' && typeof prop.rollup?.number === 'number') {
     return Number.isFinite(prop.rollup.number) ? prop.rollup.number : null;
   }
+  if (prop.type === 'rich_text' && Array.isArray(prop.rich_text)) {
+    const raw = prop.rich_text
+      .map((t) => t.plain_text ?? '')
+      .join('')
+      .replace(/,/g, '')
+      .trim();
+    if (/^-?\d+(\.\d+)?$/.test(raw)) {
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+  }
   return null;
 }
 
@@ -500,8 +511,15 @@ export function mapNotionPageToTrade(
     'trade',
     'name',
   ]);
+  const instrumentProp = findPropByNames(props, ['instrument']);
+  const instrumentAsSymbolProp =
+    instrumentProp?.type === 'rich_text' || instrumentProp?.type === 'title'
+      ? instrumentProp
+      : undefined;
   const symbolText = (
-    readTextValue(namedSymbolProp) || readTextValue(titleProp)
+    readTextValue(namedSymbolProp) ||
+    readTextValue(instrumentAsSymbolProp) ||
+    readTextValue(titleProp)
   ).trim();
   if (!symbolText) return null;
 
@@ -518,11 +536,12 @@ export function mapNotionPageToTrade(
       findPropByNames(props, ['side', 'direction', 'action', 'position', 'type'])
     )
   );
-  const instrument = mapInstrument(
-    readTextValue(
-      findPropByNames(props, ['instrument', 'market', 'segment', 'category'])
-    )
-  );
+  const marketSegmentProp =
+    findPropByNames(props, ['market segment', 'segment', 'market', 'asset class', 'category']) ??
+    (instrumentProp && instrumentProp.type !== 'rich_text'
+      ? instrumentProp
+      : undefined);
+  const instrument = mapInstrument(readTextValue(marketSegmentProp));
   const tag = mapTag(
     readTextValue(
       findPropByNames(props, ['tag', 'strategy', 'timeframe', 'style', 'horizon'])
@@ -629,12 +648,14 @@ export function buildNotionPagePropertiesForTrade(
         : { rich_text: [{ text: { content: val } }] };
   }
 
-  const instProp = findSchemaKey(schema, ['select', 'rich_text'], [
-    'instrument',
-    'market',
-    'segment',
-    'category',
-  ]);
+  const instProp =
+    findSchemaKey(schema, ['select', 'rich_text'], [
+      'market segment',
+      'segment',
+      'market',
+      'asset class',
+      'category',
+    ]) ?? findSchemaKey(schema, ['select'], ['instrument']);
   if (instProp) {
     const label =
       trade.instrument === 'fno'
@@ -644,6 +665,18 @@ export function buildNotionPagePropertiesForTrade(
       instProp.type === 'select'
         ? { select: { name: label } }
         : { rich_text: [{ text: { content: label } }] };
+  }
+
+  const symbolTextProp = findSchemaKey(schema, ['rich_text'], [
+    'symbol',
+    'ticker',
+    'instrument',
+    'stock',
+  ]);
+  if (symbolTextProp && symbolTextProp.name !== instProp?.name) {
+    properties[symbolTextProp.name] = {
+      rich_text: [{ text: { content: trade.symbol } }],
+    };
   }
 
   const tagProp = findSchemaKey(schema, ['select', 'rich_text'], [
@@ -665,7 +698,7 @@ export function buildNotionPagePropertiesForTrade(
         : { rich_text: [{ text: { content: tagLabel } }] };
   }
 
-  const qtyProp = findSchemaKey(schema, ['number'], [
+  const qtyProp = findSchemaKey(schema, ['number', 'rich_text'], [
     'quantity',
     'qty',
     'shares',
@@ -673,7 +706,10 @@ export function buildNotionPagePropertiesForTrade(
     'size',
   ]);
   if (qtyProp) {
-    properties[qtyProp.name] = { number: trade.quantity };
+    properties[qtyProp.name] =
+      qtyProp.type === 'rich_text'
+        ? { rich_text: [{ text: { content: String(trade.quantity) } }] }
+        : { number: trade.quantity };
   }
 
   const entryProp = findSchemaKey(schema, ['number'], [
