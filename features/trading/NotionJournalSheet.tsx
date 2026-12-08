@@ -87,7 +87,10 @@ export function NotionJournalSheet({
       (notionStatus.requiresSelection || dataSources.length > 1)
   );
 
-  const syncTradesFromConnectedNotion = async (prefixNote?: string): Promise<boolean> => {
+  const syncTradesFromConnectedNotion = async (
+    prefixNote?: string,
+    opts?: { replaceAllLocal?: boolean }
+  ): Promise<boolean> => {
     if (!authToken || !apiBaseUrl) return false;
     const pullRes = await pullTradesFromNotionBackend({
       baseUrl: apiBaseUrl,
@@ -102,11 +105,16 @@ export function NotionJournalSheet({
       pullRes.data.trades,
       trades
     );
+    const incomingIds = new Set(pullRes.data.trades.map((t) => t.id));
+    const idsToDelete = opts?.replaceAllLocal
+      ? trades.filter((t) => !incomingIds.has(t.id)).map((t) => t.id)
+      : removedIds;
+
     if (changed.length > 0) {
       await upsertTrades(changed);
     }
-    if (removedIds.length > 0) {
-      await deleteTrades(removedIds);
+    if (idsToDelete.length > 0) {
+      await deleteTrades(idsToDelete);
     }
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const count = pullRes.data.trades.length;
@@ -214,7 +222,7 @@ export function NotionJournalSheet({
     }
   };
 
-  const handlePullTrades = async () => {
+  const handlePullTrades = async (replaceAllLocal = false) => {
     if (!authToken || !apiBaseUrl) return;
     let activeStatus = notionStatus;
     if (!activeStatus?.connected || tokenInput.trim()) {
@@ -227,7 +235,7 @@ export function NotionJournalSheet({
     setBusy(true);
     setError(null);
     try {
-      await syncTradesFromConnectedNotion();
+      await syncTradesFromConnectedNotion(undefined, { replaceAllLocal });
     } finally {
       setBusy(false);
     }
@@ -561,23 +569,33 @@ export function NotionJournalSheet({
           />
 
           {notionStatus?.connected ? (
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Button
-                label="Pull from Notion"
-                variant="secondary"
-                loading={busy}
-                leftIcon={<RefreshCw size={15} color={colors.primary} />}
-                onPress={() => void handlePullTrades()}
-                style={{ flex: 1 }}
-              />
-              <Button
-                label="Push Local"
-                variant="secondary"
-                loading={busy}
-                leftIcon={<Upload size={15} color={colors.primary} />}
-                onPress={() => void handlePushLocalTrades()}
-                style={{ flex: 1 }}
-              />
+            <View style={{ gap: 8 }}>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Button
+                  label="Pull from Notion"
+                  variant="secondary"
+                  loading={busy}
+                  leftIcon={<RefreshCw size={15} color={colors.primary} />}
+                  onPress={() => void handlePullTrades(false)}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  label="Push Local"
+                  variant="secondary"
+                  loading={busy}
+                  leftIcon={<Upload size={15} color={colors.primary} />}
+                  onPress={() => void handlePushLocalTrades()}
+                  style={{ flex: 1 }}
+                />
+              </View>
+              {trades.some((t) => !t.id.startsWith('notion-')) ? (
+                <Button
+                  label="Replace Local List with Notion Only"
+                  variant="ghost"
+                  loading={busy}
+                  onPress={() => void handlePullTrades(true)}
+                />
+              ) : null}
             </View>
           ) : null}
 

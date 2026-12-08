@@ -68,6 +68,8 @@ interface NotionPropertyValue {
 
 export interface NotionPageRaw {
   id: string;
+  archived?: boolean;
+  in_trash?: boolean;
   created_time?: string;
   properties?: Record<string, NotionPropertyValue>;
 }
@@ -819,6 +821,7 @@ export async function queryNotionDataSourceTrades(params: {
     if (!res.ok) return res;
 
     for (const page of res.data.results ?? []) {
+      if (page.archived || page.in_trash) continue;
       const mapped = mapNotionPageToTrade(page);
       if (mapped) {
         trades.push(mapped);

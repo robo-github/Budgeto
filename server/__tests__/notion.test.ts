@@ -202,12 +202,23 @@ describe('Notion 2025-09-03 backend integration & multi-data-source support', ()
           results: [
             {
               id: 'page-111',
+              archived: false,
+              in_trash: false,
               created_time: '2026-12-08T08:00:00Z',
               properties: {
                 Symbol: { type: 'title', title: [{ plain_text: 'INFY' }] },
                 'P&L': { type: 'number', number: 1250 },
                 Date: { type: 'date', date: { start: '2026-12-08' } },
                 Side: { type: 'select', select: { name: 'Buy' } },
+              },
+            },
+            {
+              id: 'page-trashed-222',
+              in_trash: true,
+              created_time: '2026-12-08T09:00:00Z',
+              properties: {
+                Symbol: { type: 'title', title: [{ plain_text: 'DELETED_ROW' }] },
+                'P&L': { type: 'number', number: 999 },
               },
             },
           ],
