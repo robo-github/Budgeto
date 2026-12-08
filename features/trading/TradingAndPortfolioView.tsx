@@ -747,14 +747,93 @@ export function TradingAndPortfolioView({
                     Trading Overview
                   </Text>
                 </View>
-                <Pressable
-                  onPress={() => setLimitsSheetOpen(true)}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  accessibilityLabel="Edit trading guardrails"
-                >
-                  <SlidersHorizontal size={18} color={colors.muted} />
-                </Pressable>
+                <View style={styles.headerActionsRow}>
+                  {notionStatus?.connected ? (
+                    <Pressable
+                      onPress={() => void handleQuickNotionSync()}
+                      hitSlop={8}
+                      disabled={notionSyncing}
+                      accessibilityRole="button"
+                      accessibilityLabel="Sync Notion trades"
+                      style={[
+                        styles.headerIconBtn,
+                        {
+                          backgroundColor: colors.surfaceElevated,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <RefreshCw size={15} color={colors.periwinkle} />
+                    </Pressable>
+                  ) : null}
+
+                  <Pressable
+                    onPress={() => setNotionSheetOpen(true)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Notion Trade Journal settings"
+                    style={[
+                      styles.notionHeaderBtn,
+                      {
+                        backgroundColor: colors.surfaceElevated,
+                        borderColor: notionStatus?.connected
+                          ? colors.success
+                          : notionStatus?.requiresSelection
+                            ? colors.warning
+                            : colors.border,
+                      },
+                    ]}
+                  >
+                    <Link2
+                      size={14}
+                      color={
+                        notionStatus?.connected
+                          ? colors.success
+                          : notionStatus?.requiresSelection
+                            ? colors.warning
+                            : colors.periwinkle
+                      }
+                    />
+                    <Text
+                      style={[
+                        styles.notionHeaderBtnText,
+                        {
+                          color: notionStatus?.connected
+                            ? colors.text
+                            : notionStatus?.requiresSelection
+                              ? colors.warning
+                              : colors.periwinkle,
+                        },
+                      ]}
+                    >
+                      {notionStatus?.requiresSelection ? 'Pick Source' : 'Notion'}
+                    </Text>
+                    {notionStatus?.connected ? (
+                      <View
+                        style={[
+                          styles.statusDot,
+                          { backgroundColor: colors.success },
+                        ]}
+                      />
+                    ) : null}
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => setLimitsSheetOpen(true)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel="Edit trading guardrails"
+                    style={[
+                      styles.headerIconBtn,
+                      {
+                        backgroundColor: colors.surfaceElevated,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <SlidersHorizontal size={16} color={colors.muted} />
+                  </Pressable>
+                </View>
               </View>
 
               {/* Hero Row: Net Profit vs Gross P&L */}
@@ -961,82 +1040,6 @@ export function TradingAndPortfolioView({
                 setTradeSheetOpen(true);
               }}
             />
-
-            {/* Notion Trade Journal Sync Card */}
-            <Card glass>
-              <View style={styles.rowBetween}>
-                <View style={[styles.rowCenter, { flex: 1 }]}>
-                  <Link2 size={18} color={colors.periwinkle} />
-                  <View style={{ marginLeft: 8, flex: 1 }}>
-                    <Text style={[typography.heading, { color: colors.text }]}>
-                      Notion Trade Journal
-                    </Text>
-                    <Text
-                      style={[
-                        typography.caption,
-                        { color: colors.muted, marginTop: 2 },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {notionStatus?.connected
-                        ? `Linked: ${notionStatus.databaseTitle ?? 'Database'}${
-                            notionStatus.dataSourceName
-                              ? ` • ${notionStatus.dataSourceName}`
-                              : ''
-                          }${notionStatus.autoSync ? ' • Auto-sync' : ''}`
-                        : notionStatus?.requiresSelection
-                          ? `Choose a data source (${notionStatus.dataSources.length} found)`
-                          : 'Link your Notion integration token & database ID'}
-                    </Text>
-                  </View>
-                </View>
-                {notionStatus?.connected ? (
-                  <Chip
-                    label="Connected"
-                    selected
-                    accentColor={colors.success}
-                  />
-                ) : notionStatus?.requiresSelection ? (
-                  <Chip
-                    label="Select Source"
-                    selected
-                    accentColor={colors.warning}
-                  />
-                ) : null}
-              </View>
-
-              <View style={[styles.actionRow, { marginTop: spacing.md }]}>
-                {notionStatus?.connected ? (
-                  <>
-                    <Button
-                      label="Sync Now"
-                      variant="secondary"
-                      loading={notionSyncing}
-                      leftIcon={<RefreshCw size={15} color={colors.primary} />}
-                      onPress={() => void handleQuickNotionSync()}
-                      style={{ flex: 1 }}
-                    />
-                    <Button
-                      label="Settings"
-                      variant="ghost"
-                      onPress={() => setNotionSheetOpen(true)}
-                    />
-                  </>
-                ) : (
-                  <Button
-                    label={
-                      notionStatus?.requiresSelection
-                        ? 'Select Data Source'
-                        : 'Connect Notion Journal'
-                    }
-                    variant="secondary"
-                    leftIcon={<Link2 size={15} color={colors.primary} />}
-                    onPress={() => setNotionSheetOpen(true)}
-                    style={{ flex: 1 }}
-                  />
-                )}
-              </View>
-            </Card>
 
             {/* Key Trading Stats card removed/merged into clean Trading Overview KPI tiles above */}
 
@@ -1798,6 +1801,37 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 8,
     marginTop: 4,
+  },
+  headerActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  headerIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notionHeaderBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  notionHeaderBtnText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
 });
 
