@@ -12,6 +12,7 @@ import {
   signAccessToken,
 } from '../middleware/auth';
 import { UserModel, IUser } from '../models/User';
+import { UserNotionConfigModel } from '../models/UserNotionConfig';
 import { UserSnapshotModel } from '../models/UserSnapshot';
 import { asyncHandler } from '../utils/asyncHandler';
 
@@ -261,6 +262,7 @@ export function createAuthRouter(env: ServerEnv): Router {
         return;
       }
       await UserSnapshotModel.deleteMany({ userId: req.userId });
+      await UserNotionConfigModel.deleteMany({ userId: req.userId });
       const deleted = await UserModel.findByIdAndDelete(req.userId);
       if (!deleted) {
         res.status(404).json({ error: 'Account not found' });

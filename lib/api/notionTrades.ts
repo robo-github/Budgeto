@@ -7,9 +7,12 @@ import {
   TradeTag,
 } from '@/types';
 
-const NOTION_API_BASE = 'https://api.notion.com/v1';
-const NOTION_VERSION = '2022-06-28';
-const NOTION_TIMEOUT_MS = 10_000;
+export const NOTION_VERSION = '2025-09-03';
+
+export interface NotionDataSourceRef {
+  id: string;
+  name: string;
+}
 
 export interface NotionPropertySchema {
   id: string;
@@ -17,15 +20,12 @@ export interface NotionPropertySchema {
   type: string;
 }
 
-export interface NotionDatabaseInfo {
-  databaseId: string;
-  title: string;
-  properties: Record<string, NotionPropertySchema>;
+export interface NotionSchemaValidationResult {
+  valid: boolean;
+  missing: string[];
+  detectedColumns: string[];
+  error?: string;
 }
-
-export type NotionResult<T> =
-  | { ok: true; data: T }
-  | { ok: false; error: string };
 
 interface NotionPropertyValue {
   type?: string;
@@ -46,14 +46,13 @@ export interface NotionPageRaw {
 }
 
 /**
- * Extracts and hyphenates a 32-char hex Notion Database ID from either
- * a raw ID, UUID, or a full notion.so database URL.
+ * Extracts and hyphenates a 32-char hex Notion Database or Data Source ID
+ * from a raw ID, UUID, or full notion.so URL.
  */
 export function extractNotionDatabaseId(rawInput: string): string | null {
   const clean = rawInput.trim();
   if (!clean) return null;
 
-  // Strip query params first so ?v=viewId does not get matched before the database ID
   const withoutQuery = clean.split('?')[0] ?? clean;
   const normalizedHex = withoutQuery.replace(/-/g, '');
   const match = normalizedHex.match(/([0-9a-fA-F]{32})(?!.*[0-9a-fA-F]{32})/);
@@ -65,122 +64,78 @@ export function extractNotionDatabaseId(rawInput: string): string | null {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-async function notionFetchJson<T>(params: {
-  path: string;
-  method: 'GET' | 'POST';
-  token: string;
-  body?: unknown;
-}): Promise<NotionResult<T>> {
-  const cleanToken = params.token.trim();
-  if (!cleanToken) {
-    return { ok: false, error: 'Enter your Notion Internal Integration Token.' };
+function findSchemaKey(
+  schema: Record<string, NotionPropertySchema>,
+  allowedTypes: string[],
+  candidates: string[]
+): NotionPropertySchema | undefined {
+  const values = Object.values(schema).filter((p) =>
+    allowedTypes.includes(p.type)
+  );
+  for (const c of candidates) {
+    const lower = c.toLowerCase();
+    const exact = values.find((p) => p.name.trim().toLowerCase() === lower);
+    if (exact) return exact;
   }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), NOTION_TIMEOUT_MS);
-
-  try {
-    const resp = await fetch(`${NOTION_API_BASE}${params.path}`, {
-      method: params.method,
-      headers: {
-        Authorization: `Bearer ${cleanToken}`,
-        'Notion-Version': NOTION_VERSION,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: params.body !== undefined ? JSON.stringify(params.body) : undefined,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    const json = (await resp.json().catch(() => ({}))) as {
-      message?: string;
-      code?: string;
-    };
-
-    if (!resp.ok) {
-      if (resp.status === 401) {
-        return {
-          ok: false,
-          error:
-            'Invalid Notion Integration Token. Check your secret token in Notion Integrations.',
-        };
-      }
-      if (resp.status === 404 || json.code === 'object_not_found') {
-        return {
-          ok: false,
-          error:
-            'Database not found. Open your database in Notion → ⋯ → Connections and share it with your integration.',
-        };
-      }
-      return {
-        ok: false,
-        error: json.message || `Notion API error (HTTP ${resp.status})`,
-      };
-    }
-
-    return { ok: true, data: json as T };
-  } catch (err) {
-    clearTimeout(timer);
-    const isAbort =
-      err instanceof Error &&
-      (err.name === 'AbortError' || err.message.toLowerCase().includes('abort'));
-    return {
-      ok: false,
-      error: isAbort
-        ? 'Notion request timed out. Please try again.'
-        : 'Could not reach Notion API. Check your internet connection.',
-    };
+  for (const c of candidates) {
+    const lower = c.toLowerCase();
+    const partial = values.find((p) =>
+      p.name.trim().toLowerCase().includes(lower)
+    );
+    if (partial) return partial;
   }
+  return undefined;
 }
 
-export async function verifyNotionDatabase(params: {
-  token: string;
-  databaseIdOrUrl: string;
-}): Promise<NotionResult<NotionDatabaseInfo>> {
-  const dbId = extractNotionDatabaseId(params.databaseIdOrUrl);
-  if (!dbId) {
+export function validateBudgetoTradeSchema(
+  schema: Record<string, NotionPropertySchema>
+): NotionSchemaValidationResult {
+  const values = Object.values(schema);
+  const detectedColumns = values.map((v) => v.name);
+  const missing: string[] = [];
+
+  if (!values.some((p) => p.type === 'title')) {
+    missing.push('Title / Symbol column (e.g. Symbol, Ticker, Trade)');
+  }
+
+  const pnlProp = findSchemaKey(schema, ['number', 'formula', 'rollup'], [
+    'net p&l',
+    'realized p&l',
+    'p&l',
+    'pnl',
+    'p/l',
+    'profit',
+    'return',
+  ]);
+  const entryProp = findSchemaKey(schema, ['number'], [
+    'entry price',
+    'entry',
+    'buy price',
+    'open price',
+  ]);
+  const exitProp = findSchemaKey(schema, ['number'], [
+    'exit price',
+    'exit',
+    'sell price',
+    'close price',
+  ]);
+
+  if (!pnlProp && !(entryProp && exitProp)) {
+    missing.push('P&L column (number/formula) OR Entry Price & Exit Price columns');
+  }
+
+  if (missing.length > 0) {
     return {
-      ok: false,
-      error: 'Enter a valid Notion Database ID or database URL (32 characters).',
+      valid: false,
+      missing,
+      detectedColumns,
+      error: `Selected data source is missing required trade columns: ${missing.join(
+        '; '
+      )}.`,
     };
   }
 
-  const res = await notionFetchJson<{
-    id: string;
-    title?: { plain_text?: string }[];
-    properties?: Record<string, { id?: string; name?: string; type?: string }>;
-  }>({
-    path: `/databases/${dbId}`,
-    method: 'GET',
-    token: params.token,
-  });
-
-  if (!res.ok) return res;
-
-  const title =
-    (res.data.title ?? [])
-      .map((t) => t.plain_text ?? '')
-      .join('')
-      .trim() || 'Trade Journal';
-
-  const properties: Record<string, NotionPropertySchema> = {};
-  for (const [key, prop] of Object.entries(res.data.properties ?? {})) {
-    properties[key] = {
-      id: prop.id ?? key,
-      name: prop.name ?? key,
-      type: prop.type ?? 'rich_text',
-    };
-  }
-
-  return {
-    ok: true,
-    data: {
-      databaseId: dbId,
-      title,
-      properties,
-    },
-  };
+  return { valid: true, missing: [], detectedColumns };
 }
 
 function readTextValue(prop: NotionPropertyValue | undefined): string {
@@ -239,13 +194,22 @@ function findPropByNames(
 
 function mapInstrument(raw: string): TradeInstrument {
   const lower = raw.toLowerCase();
-  if (lower.includes('f&o') || lower.includes('fno') || lower.includes('option') || lower.includes('future')) {
+  if (
+    lower.includes('f&o') ||
+    lower.includes('fno') ||
+    lower.includes('option') ||
+    lower.includes('future')
+  ) {
     return 'fno';
   }
   if (lower.includes('crypto') || lower.includes('btc') || lower.includes('coin')) {
     return 'crypto';
   }
-  if (lower.includes('other') || lower.includes('forex') || lower.includes('commodity')) {
+  if (
+    lower.includes('other') ||
+    lower.includes('forex') ||
+    lower.includes('commodity')
+  ) {
     return 'other';
   }
   return 'stock';
@@ -260,7 +224,11 @@ function mapSide(raw: string): TradeSide {
 function mapTag(raw: string): TradeTag {
   const lower = raw.toLowerCase();
   if (lower.includes('swing')) return 'swing';
-  if (lower.includes('long') || lower.includes('position') || lower.includes('invest')) {
+  if (
+    lower.includes('long') ||
+    lower.includes('position') ||
+    lower.includes('invest')
+  ) {
     return 'long_term';
   }
   return 'intraday';
@@ -280,8 +248,7 @@ export function mapNotionPageToTrade(page: NotionPageRaw): TradeEntry | null {
     'name',
   ]);
   const symbolText = (
-    readTextValue(namedSymbolProp) ||
-    readTextValue(titleProp)
+    readTextValue(namedSymbolProp) || readTextValue(titleProp)
   ).trim();
   if (!symbolText) return null;
 
@@ -323,7 +290,15 @@ export function mapNotionPageToTrade(page: NotionPageRaw): TradeEntry | null {
     findPropByNames(props, ['charges', 'brokerage', 'fees', 'commission', 'fee'])
   );
   const rawPnl = readNumberValue(
-    findPropByNames(props, ['net p&l', 'realized p&l', 'p&l', 'pnl', 'p/l', 'profit', 'return'])
+    findPropByNames(props, [
+      'net p&l',
+      'realized p&l',
+      'p&l',
+      'pnl',
+      'p/l',
+      'profit',
+      'return',
+    ])
   );
 
   const entryPricePaise =
@@ -365,68 +340,6 @@ export function mapNotionPageToTrade(page: NotionPageRaw): TradeEntry | null {
     notes: notes || undefined,
     createdAt: page.created_time ?? new Date().toISOString(),
   };
-}
-
-export async function pullTradesFromNotion(params: {
-  token: string;
-  databaseIdOrUrl: string;
-}): Promise<NotionResult<{ trades: TradeEntry[]; skippedCount: number }>> {
-  const dbId = extractNotionDatabaseId(params.databaseIdOrUrl);
-  if (!dbId) {
-    return {
-      ok: false,
-      error: 'Enter a valid Notion Database ID or database URL.',
-    };
-  }
-
-  const res = await notionFetchJson<{ results?: NotionPageRaw[] }>({
-    path: `/databases/${dbId}/query`,
-    method: 'POST',
-    token: params.token,
-    body: {
-      page_size: 100,
-      sorts: [{ timestamp: 'created_time', direction: 'descending' }],
-    },
-  });
-
-  if (!res.ok) return res;
-
-  const trades: TradeEntry[] = [];
-  let skippedCount = 0;
-
-  for (const page of res.data.results ?? []) {
-    const mapped = mapNotionPageToTrade(page);
-    if (mapped) {
-      trades.push(mapped);
-    } else {
-      skippedCount += 1;
-    }
-  }
-
-  return { ok: true, data: { trades, skippedCount } };
-}
-
-function findSchemaKey(
-  schema: Record<string, NotionPropertySchema>,
-  allowedTypes: string[],
-  candidates: string[]
-): NotionPropertySchema | undefined {
-  const values = Object.values(schema).filter((p) =>
-    allowedTypes.includes(p.type)
-  );
-  for (const c of candidates) {
-    const lower = c.toLowerCase();
-    const exact = values.find((p) => p.name.trim().toLowerCase() === lower);
-    if (exact) return exact;
-  }
-  for (const c of candidates) {
-    const lower = c.toLowerCase();
-    const partial = values.find((p) =>
-      p.name.trim().toLowerCase().includes(lower)
-    );
-    if (partial) return partial;
-  }
-  return undefined;
 }
 
 export function buildNotionPagePropertiesForTrade(
@@ -551,52 +464,4 @@ export function buildNotionPagePropertiesForTrade(
   }
 
   return properties;
-}
-
-export async function pushTradeToNotion(params: {
-  token: string;
-  databaseIdOrUrl: string;
-  trade: TradeEntry;
-  databaseSchema?: Record<string, NotionPropertySchema>;
-}): Promise<NotionResult<{ notionPageId: string }>> {
-  let dbInfo: NotionDatabaseInfo | null = null;
-  const dbId = extractNotionDatabaseId(params.databaseIdOrUrl);
-  if (!dbId) {
-    return {
-      ok: false,
-      error: 'Enter a valid Notion Database ID or database URL.',
-    };
-  }
-
-  let schema = params.databaseSchema;
-  if (!schema) {
-    const infoRes = await verifyNotionDatabase({
-      token: params.token,
-      databaseIdOrUrl: dbId,
-    });
-    if (!infoRes.ok) return infoRes;
-    dbInfo = infoRes.data;
-    schema = dbInfo.properties;
-  }
-
-  const properties = buildNotionPagePropertiesForTrade(params.trade, schema);
-  if (Object.keys(properties).length === 0) {
-    return {
-      ok: false,
-      error: 'Your Notion database needs at least a Title column for the trade symbol.',
-    };
-  }
-
-  const createRes = await notionFetchJson<{ id: string }>({
-    path: '/pages',
-    method: 'POST',
-    token: params.token,
-    body: {
-      parent: { database_id: dbId },
-      properties,
-    },
-  });
-
-  if (!createRes.ok) return createRes;
-  return { ok: true, data: { notionPageId: createRes.data.id } };
 }

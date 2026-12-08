@@ -34,11 +34,13 @@ import { AddTradeSheet } from './AddTradeSheet';
 import { NotionJournalSheet } from './NotionJournalSheet';
 import { TradingLimitsSheet } from './TradingLimitsSheet';
 import { WithdrawProfitSheet } from './WithdrawProfitSheet';
-import { pullTradesFromNotion, pushTradeToNotion } from '@/lib/api';
 import {
-  getStoredNotionConfig,
-  StoredNotionConfig,
-} from '@/lib/auth/sessionStorage';
+  fetchNotionStatus,
+  NotionJournalStatus,
+  pullTradesFromNotionBackend,
+  pushTradesToNotionBackend,
+} from '@/lib/api';
+import { clearLegacyStoredNotionConfig } from '@/lib/auth/sessionStorage';
 import {
   analyzeTrades,
   computeMonthBucketSummaries,
@@ -53,7 +55,7 @@ import {
   toISODateString,
   toMonthKey,
 } from '@/lib/formatters';
-import { useFinanceStore } from '@/store';
+import { useAuthStore, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import { Holding, InvestmentCadence, TradeEntry } from '@/types';
 
@@ -71,6 +73,8 @@ export function TradingAndPortfolioView({
   const { colors, typography, spacing, radii } = useAppTheme();
   const params = useLocalSearchParams<{ tab?: string; openAdd?: string }>();
 
+  const authToken = useAuthStore((s) => s.token);
+  const apiBaseUrl = useAuthStore((s) => s.apiBaseUrl);
   const settings = useFinanceStore((s) => s.settings);
   const buckets = useFinanceStore((s) => s.buckets);
   const incomes = useFinanceStore((s) => s.incomes);
@@ -121,21 +125,27 @@ export function TradingAndPortfolioView({
   const [visibleTradesLimit, setVisibleTradesLimit] = useState(25);
   const [visibleHoldingsLimit, setVisibleHoldingsLimit] = useState(25);
   const [notionSheetOpen, setNotionSheetOpen] = useState(false);
-  const [notionConfig, setNotionConfig] = useState<StoredNotionConfig | null>(
+  const [notionStatus, setNotionStatus] = useState<NotionJournalStatus | null>(
     null
   );
   const [notionSyncing, setNotionSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
+    void clearLegacyStoredNotionConfig();
+    if (!authToken || !apiBaseUrl) return;
     let active = true;
-    void getStoredNotionConfig().then((cfg) => {
-      if (active) setNotionConfig(cfg);
-    });
+    void fetchNotionStatus({ baseUrl: apiBaseUrl, token: authToken }).then(
+      (res) => {
+        if (active && res.ok) {
+          setNotionStatus(res.data);
+        }
+      }
+    );
     return () => {
       active = false;
     };
-  }, []);
+  }, [authToken, apiBaseUrl]);
 
   const now = useMemo(() => new Date(), []);
   const todayIso = toISODateString(now);
@@ -199,18 +209,21 @@ export function TradingAndPortfolioView({
   };
 
   const handleQuickNotionSync = async () => {
-    if (!notionConfig) {
+    if (!authToken || !apiBaseUrl || !notionStatus?.connected) {
       setNotionSheetOpen(true);
       return;
     }
     setNotionSyncing(true);
     try {
-      const res = await pullTradesFromNotion({
-        token: notionConfig.token,
-        databaseIdOrUrl: notionConfig.databaseId,
+      const res = await pullTradesFromNotionBackend({
+        baseUrl: apiBaseUrl,
+        token: authToken,
       });
       if (!res.ok) {
         setToast(res.error);
+        if (res.statusCode === 409) {
+          setNotionSheetOpen(true);
+        }
         return;
       }
       for (const item of res.data.trades) {
@@ -433,25 +446,35 @@ export function TradingAndPortfolioView({
                       ]}
                       numberOfLines={1}
                     >
-                      {notionConfig
-                        ? `Linked: ${notionConfig.databaseTitle ?? 'Database'}${
-                            notionConfig.autoSync ? ' • Auto-sync on' : ''
-                          }`
-                        : 'Link your Notion integration token & database ID'}
+                      {notionStatus?.connected
+                        ? `Linked: ${notionStatus.databaseTitle ?? 'Database'}${
+                            notionStatus.dataSourceName
+                              ? ` • ${notionStatus.dataSourceName}`
+                              : ''
+                          }${notionStatus.autoSync ? ' • Auto-sync' : ''}`
+                        : notionStatus?.requiresSelection
+                          ? `Choose a data source (${notionStatus.dataSources.length} found)`
+                          : 'Link your Notion integration token & database ID'}
                     </Text>
                   </View>
                 </View>
-                {notionConfig ? (
+                {notionStatus?.connected ? (
                   <Chip
                     label="Connected"
                     selected
                     accentColor={colors.success}
                   />
+                ) : notionStatus?.requiresSelection ? (
+                  <Chip
+                    label="Select Source"
+                    selected
+                    accentColor={colors.warning}
+                  />
                 ) : null}
               </View>
 
               <View style={[styles.actionRow, { marginTop: spacing.md }]}>
-                {notionConfig ? (
+                {notionStatus?.connected ? (
                   <>
                     <Button
                       label="Sync Now"
@@ -469,7 +492,11 @@ export function TradingAndPortfolioView({
                   </>
                 ) : (
                   <Button
-                    label="Connect Notion Journal"
+                    label={
+                      notionStatus?.requiresSelection
+                        ? 'Select Data Source'
+                        : 'Connect Notion Journal'
+                    }
                     variant="secondary"
                     leftIcon={<Link2 size={15} color={colors.primary} />}
                     onPress={() => setNotionSheetOpen(true)}
@@ -1033,21 +1060,26 @@ export function TradingAndPortfolioView({
             t.realizedPnlPaise
           )}`;
           if (
-            notionConfig?.autoSync &&
+            notionStatus?.connected &&
+            notionStatus.autoSync &&
+            authToken &&
+            apiBaseUrl &&
             !t.id.startsWith('notion-')
           ) {
             setToast(`Logged ${t.symbol} (${pnlText}) — syncing to Notion...`);
-            void pushTradeToNotion({
-              token: notionConfig.token,
-              databaseIdOrUrl: notionConfig.databaseId,
-              trade: t,
+            void pushTradesToNotionBackend({
+              baseUrl: apiBaseUrl,
+              token: authToken,
+              trades: [t],
             }).then((res) => {
-              if (res.ok) {
+              if (res.ok && res.data.created[0]?.notionPageId) {
                 void upsertTrade({
                   ...t,
-                  id: `notion-${res.data.notionPageId.replace(/-/g, '')}`,
+                  id: `notion-${res.data.created[0].notionPageId.replace(/-/g, '')}`,
                 });
                 setToast(`Logged ${t.symbol} (${pnlText}) & saved to Notion`);
+              } else if (!res.ok) {
+                setToast(`Logged ${t.symbol} (${pnlText}) • Notion: ${res.error}`);
               }
             });
           } else {
@@ -1059,8 +1091,8 @@ export function TradingAndPortfolioView({
       <NotionJournalSheet
         visible={notionSheetOpen}
         onClose={() => setNotionSheetOpen(false)}
-        storedConfig={notionConfig}
-        onConfigChanged={setNotionConfig}
+        notionStatus={notionStatus}
+        onStatusChanged={setNotionStatus}
         onSynced={(msg) => setToast(msg)}
       />
 

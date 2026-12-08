@@ -17,6 +17,7 @@ const envSchema = z.object({
   GOOGLE_IOS_CLIENT_ID: z.string().optional().default(''),
   METALPRICE_API_KEY: z.string().optional().default(''),
   TWELVEDATA_API_KEY: z.string().optional().default(''),
+  NOTION_TOKEN: z.string().optional().default(''),
 });
 
 export interface ServerEnv {
@@ -28,6 +29,7 @@ export interface ServerEnv {
   googleClientIds: string[];
   metalpriceApiKey: string;
   twelvedataApiKey: string;
+  notionToken?: string;
 }
 
 export function loadEnv(): ServerEnv {
@@ -49,6 +51,7 @@ export function loadEnv(): ServerEnv {
     googleClientIds,
     metalpriceApiKey: parsed.METALPRICE_API_KEY.trim(),
     twelvedataApiKey: parsed.TWELVEDATA_API_KEY.trim(),
+    notionToken: parsed.NOTION_TOKEN.trim(),
   };
 }
 

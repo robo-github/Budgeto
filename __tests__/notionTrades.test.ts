@@ -2,10 +2,45 @@ import {
   buildNotionPagePropertiesForTrade,
   extractNotionDatabaseId,
   mapNotionPageToTrade,
+  NOTION_VERSION,
+  validateBudgetoTradeSchema,
 } from '../lib/api/notionTrades';
 import { TradeEntry } from '../types';
 
 describe('Notion Trade Journal integration helpers', () => {
+  it('targets Notion API version 2025-09-03', () => {
+    expect(NOTION_VERSION).toBe('2025-09-03');
+  });
+
+  it('validates Budgeto trade columns on a data source schema', () => {
+    const validPnl = validateBudgetoTradeSchema({
+      Symbol: { id: 'title', name: 'Symbol', type: 'title' },
+      'P&L': { id: 'pnl', name: 'P&L', type: 'number' },
+      Date: { id: 'dt', name: 'Date', type: 'date' },
+    });
+    expect(validPnl.valid).toBe(true);
+    expect(validPnl.missing).toEqual([]);
+    expect(validPnl.detectedColumns).toEqual(['Symbol', 'P&L', 'Date']);
+
+    const validEntryExit = validateBudgetoTradeSchema({
+      Ticker: { id: 'title', name: 'Ticker', type: 'title' },
+      'Entry Price': { id: 'ep', name: 'Entry Price', type: 'number' },
+      'Exit Price': { id: 'xp', name: 'Exit Price', type: 'number' },
+    });
+    expect(validEntryExit.valid).toBe(true);
+
+    const missingPnl = validateBudgetoTradeSchema({
+      Symbol: { id: 'title', name: 'Symbol', type: 'title' },
+      Notes: { id: 'notes', name: 'Notes', type: 'rich_text' },
+    });
+    expect(missingPnl.valid).toBe(false);
+    expect(missingPnl.missing.length).toBe(1);
+
+    const missingTitle = validateBudgetoTradeSchema({
+      'P&L': { id: 'pnl', name: 'P&L', type: 'number' },
+    });
+    expect(missingTitle.valid).toBe(false);
+  });
   it('extracts and hyphenates Notion database IDs from raw IDs, UUIDs, and URLs', () => {
     const rawHex = '1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d';
     const expectedUuid = '1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d';

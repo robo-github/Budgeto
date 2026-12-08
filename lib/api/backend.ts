@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { parseAndValidateBackupJson } from '@/lib/export/backupValidation';
-import { AppDataSnapshot } from '@/types';
+import { AppDataSnapshot, TradeEntry } from '@/types';
 
 import { API_CONFIG } from './config';
 
@@ -27,6 +27,56 @@ const meResponseSchema = z.object({
 const simpleOkSchema = z.object({
   ok: z.boolean(),
   message: z.string().optional(),
+});
+
+export const notionDataSourceRefSchema = z.object({
+  id: z.string().min(1),
+  name: z.string(),
+});
+
+export const notionStatusSchema = z.object({
+  connected: z.boolean(),
+  requiresSelection: z.boolean(),
+  hasSavedToken: z.boolean(),
+  databaseId: z.string().nullable(),
+  databaseTitle: z.string().nullable(),
+  dataSourceId: z.string().nullable(),
+  dataSourceName: z.string().nullable(),
+  dataSources: z.array(notionDataSourceRefSchema),
+  detectedColumns: z.array(z.string()),
+  autoSync: z.boolean(),
+});
+
+export type NotionJournalStatus = z.infer<typeof notionStatusSchema>;
+
+const notionPullResponseSchema = z.object({
+  trades: z.array(
+    z.object({
+      id: z.string(),
+      date: z.string(),
+      instrument: z.enum(['stock', 'fno', 'crypto', 'other']),
+      symbol: z.string(),
+      side: z.enum(['buy', 'sell']),
+      quantity: z.number(),
+      entryPricePaise: z.number(),
+      exitPricePaise: z.number(),
+      chargesPaise: z.number(),
+      realizedPnlPaise: z.number(),
+      tag: z.enum(['intraday', 'swing', 'long_term']),
+      notes: z.string().optional(),
+      createdAt: z.string(),
+    })
+  ),
+  skippedCount: z.number(),
+});
+
+const notionPushResponseSchema = z.object({
+  created: z.array(
+    z.object({
+      localId: z.string(),
+      notionPageId: z.string(),
+    })
+  ),
 });
 
 const syncPullResponseSchema = z.object({
@@ -93,7 +143,7 @@ export function isSafeApiUrl(rawUrl: string): boolean {
 async function requestJson<T>(params: {
   baseUrl: string;
   path: string;
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   token?: string;
   body?: unknown;
   schema: z.ZodType<T>;
@@ -332,6 +382,117 @@ export async function deleteCloudAccount(params: {
   return requestJson({
     baseUrl: params.baseUrl,
     path: '/api/auth/account',
+    method: 'DELETE',
+    token: params.token,
+    schema: simpleOkSchema,
+  });
+}
+
+export async function fetchNotionStatus(params: {
+  baseUrl: string;
+  token: string;
+}) {
+  return requestJson({
+    baseUrl: params.baseUrl,
+    path: '/api/notion/status',
+    method: 'GET',
+    token: params.token,
+    schema: notionStatusSchema,
+  });
+}
+
+export async function connectNotionJournal(params: {
+  baseUrl: string;
+  token: string;
+  notionToken?: string;
+  databaseId: string;
+  dataSourceId?: string;
+  autoSync?: boolean;
+}) {
+  return requestJson({
+    baseUrl: params.baseUrl,
+    path: '/api/notion/connect',
+    method: 'POST',
+    token: params.token,
+    body: {
+      ...(params.notionToken ? { token: params.notionToken } : {}),
+      databaseId: params.databaseId,
+      ...(params.dataSourceId ? { dataSourceId: params.dataSourceId } : {}),
+      ...(params.autoSync !== undefined ? { autoSync: params.autoSync } : {}),
+    },
+    schema: notionStatusSchema,
+  });
+}
+
+export async function selectNotionDataSource(params: {
+  baseUrl: string;
+  token: string;
+  dataSourceId: string;
+  autoSync?: boolean;
+}) {
+  return requestJson({
+    baseUrl: params.baseUrl,
+    path: '/api/notion/select-data-source',
+    method: 'POST',
+    token: params.token,
+    body: {
+      dataSourceId: params.dataSourceId,
+      ...(params.autoSync !== undefined ? { autoSync: params.autoSync } : {}),
+    },
+    schema: notionStatusSchema,
+  });
+}
+
+export async function updateNotionPreferences(params: {
+  baseUrl: string;
+  token: string;
+  autoSync: boolean;
+}) {
+  return requestJson({
+    baseUrl: params.baseUrl,
+    path: '/api/notion/preferences',
+    method: 'PATCH',
+    token: params.token,
+    body: { autoSync: params.autoSync },
+    schema: notionStatusSchema,
+  });
+}
+
+export async function pullTradesFromNotionBackend(params: {
+  baseUrl: string;
+  token: string;
+}) {
+  return requestJson({
+    baseUrl: params.baseUrl,
+    path: '/api/notion/pull',
+    method: 'POST',
+    token: params.token,
+    schema: notionPullResponseSchema,
+  });
+}
+
+export async function pushTradesToNotionBackend(params: {
+  baseUrl: string;
+  token: string;
+  trades: TradeEntry[];
+}) {
+  return requestJson({
+    baseUrl: params.baseUrl,
+    path: '/api/notion/push',
+    method: 'POST',
+    token: params.token,
+    body: { trades: params.trades },
+    schema: notionPushResponseSchema,
+  });
+}
+
+export async function disconnectNotionJournal(params: {
+  baseUrl: string;
+  token: string;
+}) {
+  return requestJson({
+    baseUrl: params.baseUrl,
+    path: '/api/notion/disconnect',
     method: 'DELETE',
     token: params.token,
     schema: simpleOkSchema,

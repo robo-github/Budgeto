@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import { ServerEnv } from './config/env';
 import { createAuthRouter } from './routes/auth';
 import { createMarketRouter } from './routes/market';
+import { createNotionRouter } from './routes/notion';
 import { createSyncRouter } from './routes/sync';
 
 export function parseAllowedOrigins(rawCorsOrigin: string): string[] {
@@ -108,6 +109,7 @@ export function createApp(env: ServerEnv): Application {
   app.use('/api/auth', createAuthRouter(env));
   app.use('/api/sync', createSyncRouter(env));
   app.use('/api/market', createMarketRouter(env));
+  app.use('/api/notion', createNotionRouter(env));
 
   app.use((_req: Request, res: Response) => {
     res.status(404).json({ error: 'Not found' });
