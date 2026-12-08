@@ -1,9 +1,11 @@
 import {
   analyzeTrades,
+  buildMonthlyTradeCalendar,
   computeTradeRealizedPnlPaise,
   estimateMonthlyInvestmentPaise,
   getInvestmentPlanScheduleLabel,
   getNextSipDueInfo,
+  shiftMonthKey,
   summarizeHoldings,
 } from '@/lib/calculations';
 import { Holding, TradeEntry } from '@/types';
@@ -88,6 +90,10 @@ describe('Trading journal analytics & long-term holdings calculations', () => {
     });
 
     expect(summary.totalPnlPaise).toBe(-72_000);
+    expect(summary.totalChargesPaise).toBe(12_000);
+    expect(summary.grossPnlPaise).toBe(-60_000);
+    expect(summary.totalProfitPaise).toBe(95_000);
+    expect(summary.totalLossPaise).toBe(167_000);
     expect(summary.monthPnlPaise).toBe(-72_000);
     expect(summary.todayPnlPaise).toBe(-42_000);
     expect(summary.winCount).toBe(1);
@@ -107,6 +113,80 @@ describe('Trading journal analytics & long-term holdings calculations', () => {
     expect(summary.monthlyBars).toHaveLength(6);
     expect(summary.insights.some((i) => i.includes('intraday'))).toBe(true);
     expect(summary.insights.some((i) => i.includes('Stop trading'))).toBe(true);
+  });
+
+  it('builds Monday-start monthly trading calendar with daily net/gross P&L and month totals', () => {
+    expect(shiftMonthKey('2026-01', -1)).toBe('2025-12');
+    expect(shiftMonthKey('2026-10', 1)).toBe('2026-11');
+
+    // October 1, 2026 is a Thursday -> 3 leading empty cells (MON, TUE, WED)
+    const trades: TradeEntry[] = [
+      {
+        id: 'oct-1',
+        date: '2026-10-08',
+        instrument: 'fno',
+        symbol: 'NIFTY',
+        side: 'buy',
+        quantity: 1,
+        entryPricePaise: 10_000,
+        exitPricePaise: 12_500,
+        chargesPaise: 5_000,
+        realizedPnlPaise: 210_925,
+        tag: 'intraday',
+        createdAt: '2026-10-08T10:00:00Z',
+      },
+      {
+        id: 'oct-2',
+        date: '2026-10-14',
+        instrument: 'fno',
+        symbol: 'BANKNIFTY',
+        side: 'buy',
+        quantity: 1,
+        entryPricePaise: 10_000,
+        exitPricePaise: 8_000,
+        chargesPaise: 4_000,
+        realizedPnlPaise: -200_000,
+        tag: 'intraday',
+        createdAt: '2026-10-14T11:00:00Z',
+      },
+      {
+        id: 'oct-3',
+        date: '2026-10-14',
+        instrument: 'stock',
+        symbol: 'WIPRO',
+        side: 'buy',
+        quantity: 1,
+        entryPricePaise: 10_000,
+        exitPricePaise: 8_000,
+        chargesPaise: 1_000,
+        realizedPnlPaise: -204_625,
+        tag: 'intraday',
+        createdAt: '2026-10-14T12:00:00Z',
+      },
+    ];
+
+    const cal = buildMonthlyTradeCalendar({
+      trades,
+      monthKey: '2026-10',
+    });
+
+    expect(cal.monthLabel).toBe('October 2026');
+    expect(cal.tradeCount).toBe(3);
+    expect(cal.netPnlPaise).toBe(-193_700);
+    expect(cal.chargesPaise).toBe(10_000);
+    expect(cal.grossPnlPaise).toBe(-183_700);
+    expect(cal.winDays).toBe(1);
+    expect(cal.lossDays).toBe(1);
+
+    // First week: Mon(null), Tue(null), Wed(null), Thu(day 1)
+    expect(cal.weeks[0]?.slice(0, 3)).toEqual([null, null, null]);
+    expect(cal.weeks[0]?.[3]?.day).toBe(1);
+
+    const flatDays = cal.weeks.flat().filter((d): d is NonNullable<typeof d> => d !== null);
+    const oct14 = flatDays.find((d) => d.dateIso === '2026-10-14');
+    expect(oct14?.tradeCount).toBe(2);
+    expect(oct14?.netPnlPaise).toBe(-404_625);
+    expect(oct14?.grossPnlPaise).toBe(-399_625);
   });
 
   it('summarizes long-term holdings portfolio, total gain, and allocation percentages', () => {

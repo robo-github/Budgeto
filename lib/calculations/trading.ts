@@ -11,6 +11,10 @@ export interface TradeAnalyticsSummary {
   totalTrades: number;
   monthTradesCount: number;
   totalPnlPaise: number;
+  grossPnlPaise: number;
+  totalChargesPaise: number;
+  totalProfitPaise: number;
+  totalLossPaise: number;
   monthPnlPaise: number;
   todayPnlPaise: number;
   winCount: number;
@@ -26,6 +30,28 @@ export interface TradeAnalyticsSummary {
   cumulativeSeries: { date: string; cumulativePnlPaise: number }[];
   monthlyBars: { monthKey: string; label: string; pnlPaise: number }[];
   insights: string[];
+}
+
+export interface TradingCalendarDay {
+  day: number;
+  dateIso: string;
+  trades: TradeEntry[];
+  tradeCount: number;
+  netPnlPaise: number;
+  chargesPaise: number;
+  grossPnlPaise: number;
+}
+
+export interface TradingMonthCalendar {
+  monthKey: string;
+  monthLabel: string;
+  weeks: (TradingCalendarDay | null)[][];
+  tradeCount: number;
+  netPnlPaise: number;
+  grossPnlPaise: number;
+  chargesPaise: number;
+  winDays: number;
+  lossDays: number;
 }
 
 export interface HoldingAllocationSlice {
@@ -130,6 +156,7 @@ export function analyzeTrades(params: {
   );
 
   let totalPnlPaise = 0;
+  let totalChargesPaise = 0;
   let monthPnlPaise = 0;
   let todayPnlPaise = 0;
   let monthTradesCount = 0;
@@ -154,7 +181,9 @@ export function analyzeTrades(params: {
 
   for (const t of sortedAsc) {
     const pnl = Math.round(t.realizedPnlPaise);
+    const charges = Math.max(0, Math.round(t.chargesPaise ?? 0));
     totalPnlPaise += pnl;
+    totalChargesPaise += charges;
     runningCumulative += pnl;
     cumulativeSeries.push({ date: t.date, cumulativePnlPaise: runningCumulative });
 
@@ -254,6 +283,10 @@ export function analyzeTrades(params: {
     totalTrades: trades.length,
     monthTradesCount,
     totalPnlPaise,
+    grossPnlPaise: totalPnlPaise + totalChargesPaise,
+    totalChargesPaise,
+    totalProfitPaise: sumWinsPaise,
+    totalLossPaise: sumLossesPaise,
     monthPnlPaise,
     todayPnlPaise,
     winCount,
@@ -269,6 +302,119 @@ export function analyzeTrades(params: {
     cumulativeSeries,
     monthlyBars,
     insights,
+  };
+}
+
+const MONTH_FULL_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+export function shiftMonthKey(monthKey: string, deltaMonths: number): string {
+  const [yStr = '2026', mStr = '1'] = monthKey.split('-');
+  const year = Number.parseInt(yStr, 10) || 2026;
+  const monthIdx = (Number.parseInt(mStr, 10) || 1) - 1;
+  const d = new Date(Date.UTC(year, monthIdx + deltaMonths, 1));
+  const yy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+  return `${yy}-${mm}`;
+}
+
+export function buildMonthlyTradeCalendar(params: {
+  trades: TradeEntry[];
+  monthKey: string;
+}): TradingMonthCalendar {
+  const [yStr = '2026', mStr = '1'] = params.monthKey.split('-');
+  const year = Number.parseInt(yStr, 10) || 2026;
+  const monthIdx = Math.max(0, Math.min(11, (Number.parseInt(mStr, 10) || 1) - 1));
+  const normalizedKey = `${year}-${String(monthIdx + 1).padStart(2, '0')}`;
+  const monthLabel = `${MONTH_FULL_NAMES[monthIdx] ?? normalizedKey} ${year}`;
+
+  const daysInMonth = new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
+  // Convert Sunday=0..Saturday=6 into Monday=0..Sunday=6 offset
+  const firstJsWeekday = new Date(Date.UTC(year, monthIdx, 1)).getUTCDay();
+  const leadingEmpty = (firstJsWeekday + 6) % 7;
+
+  const byDate = new Map<string, TradeEntry[]>();
+  for (const t of params.trades) {
+    if (toMonthKey(t.date) !== normalizedKey) continue;
+    const list = byDate.get(t.date) ?? [];
+    list.push(t);
+    byDate.set(t.date, list);
+  }
+
+  let monthNet = 0;
+  let monthCharges = 0;
+  let monthTradeCount = 0;
+  let winDays = 0;
+  let lossDays = 0;
+
+  const flatCells: (TradingCalendarDay | null)[] = [];
+  for (let i = 0; i < leadingEmpty; i++) {
+    flatCells.push(null);
+  }
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dateIso = `${normalizedKey}-${String(day).padStart(2, '0')}`;
+    const dayTrades = (byDate.get(dateIso) ?? []).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+    let netPnlPaise = 0;
+    let chargesPaise = 0;
+    for (const tr of dayTrades) {
+      netPnlPaise += Math.round(tr.realizedPnlPaise);
+      chargesPaise += Math.max(0, Math.round(tr.chargesPaise ?? 0));
+    }
+    const grossPnlPaise = netPnlPaise + chargesPaise;
+
+    if (dayTrades.length > 0) {
+      monthNet += netPnlPaise;
+      monthCharges += chargesPaise;
+      monthTradeCount += dayTrades.length;
+      if (netPnlPaise > 0) winDays += 1;
+      else if (netPnlPaise < 0) lossDays += 1;
+    }
+
+    flatCells.push({
+      day,
+      dateIso,
+      trades: dayTrades,
+      tradeCount: dayTrades.length,
+      netPnlPaise,
+      chargesPaise,
+      grossPnlPaise,
+    });
+  }
+
+  while (flatCells.length % 7 !== 0) {
+    flatCells.push(null);
+  }
+
+  const weeks: (TradingCalendarDay | null)[][] = [];
+  for (let i = 0; i < flatCells.length; i += 7) {
+    weeks.push(flatCells.slice(i, i + 7));
+  }
+
+  return {
+    monthKey: normalizedKey,
+    monthLabel,
+    weeks,
+    tradeCount: monthTradeCount,
+    netPnlPaise: monthNet,
+    grossPnlPaise: monthNet + monthCharges,
+    chargesPaise: monthCharges,
+    winDays,
+    lossDays,
   };
 }
 

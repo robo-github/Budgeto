@@ -32,6 +32,7 @@ import {
 import { AddHoldingSheet } from './AddHoldingSheet';
 import { AddTradeSheet } from './AddTradeSheet';
 import { NotionJournalSheet } from './NotionJournalSheet';
+import { TradingCalendarCard } from './TradingCalendarCard';
 import { TradingLimitsSheet } from './TradingLimitsSheet';
 import { WithdrawProfitSheet } from './WithdrawProfitSheet';
 import {
@@ -159,6 +160,28 @@ export function TradingAndPortfolioView({
   const now = useMemo(() => new Date(), []);
   const todayIso = toISODateString(now);
   const currentMonthKey = toMonthKey(todayIso);
+  const [selectedCalendarMonth, setSelectedCalendarMonth] = useState<
+    string | null
+  >(null);
+
+  const sortedTrades = useMemo(
+    () =>
+      [...trades].sort((a, b) =>
+        `${b.date}-${b.createdAt}`.localeCompare(`${a.date}-${a.createdAt}`)
+      ),
+    [trades]
+  );
+
+  const activeCalendarMonth = useMemo(() => {
+    if (selectedCalendarMonth) return selectedCalendarMonth;
+    const hasCurrentMonthTrades = trades.some(
+      (t) => toMonthKey(t.date) === currentMonthKey
+    );
+    if (!hasCurrentMonthTrades && sortedTrades[0]) {
+      return toMonthKey(sortedTrades[0].date);
+    }
+    return currentMonthKey;
+  }, [selectedCalendarMonth, trades, currentMonthKey, sortedTrades]);
 
   const tradingBucketSummary = useMemo(() => {
     const summaries = computeMonthBucketSummaries({
@@ -254,14 +277,6 @@ export function TradingAndPortfolioView({
         ...analytics.monthlyBars.map((b) => Math.abs(b.pnlPaise))
       ),
     [analytics.monthlyBars]
-  );
-
-  const sortedTrades = useMemo(
-    () =>
-      [...trades].sort((a, b) =>
-        `${b.date}-${b.createdAt}`.localeCompare(`${a.date}-${a.createdAt}`)
-      ),
-    [trades]
   );
 
   const winLossSlices = useMemo(() => {
@@ -361,7 +376,7 @@ export function TradingAndPortfolioView({
               </Card>
             ) : null}
 
-            {/* Trading Capital Wallet Card */}
+            {/* Trading Performance Hero & 6-KPI Overview */}
             <Card glass>
               <View style={styles.rowBetween}>
                 <View style={styles.rowCenter}>
@@ -372,7 +387,7 @@ export function TradingAndPortfolioView({
                       { color: colors.text, marginLeft: 8 },
                     ]}
                   >
-                    Trading Wallet
+                    Trading Overview
                   </Text>
                 </View>
                 <Pressable
@@ -385,44 +400,180 @@ export function TradingAndPortfolioView({
                 </Pressable>
               </View>
 
+              {/* Hero Row: Net Profit vs Gross P&L */}
               <View style={[styles.metricsGrid, { marginTop: spacing.md }]}>
                 <View style={styles.metricCol}>
                   <Text style={[typography.caption, { color: colors.muted }]}>
-                    This Month P&L
+                    Net Profit
                   </Text>
                   <AmountText
-                    amountPaise={analytics.monthPnlPaise}
+                    amountPaise={analytics.totalPnlPaise}
                     showPlusSign
                     variant="title"
                     color={
-                      analytics.monthPnlPaise >= 0 ? colors.success : colors.danger
+                      analytics.totalPnlPaise >= 0 ? colors.success : colors.danger
                     }
                     style={{ marginTop: 2 }}
                   />
                   <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
-                    All-time ({trades.length}):{' '}
-                    {analytics.totalPnlPaise >= 0 ? '+' : ''}
-                    {formatCurrency(analytics.totalPnlPaise)}
+                    This month:{' '}
+                    {formatCurrency(analytics.monthPnlPaise, {
+                      showPlusSign: true,
+                    })}
                   </Text>
                 </View>
                 <View style={[styles.metricCol, { alignItems: 'flex-end' }]}>
                   <Text style={[typography.caption, { color: colors.muted }]}>
-                    Monthly Cap
+                    Gross P&L
                   </Text>
                   <AmountText
-                    amountPaise={settings.monthlyTradingCapPaise}
+                    amountPaise={analytics.grossPnlPaise}
+                    showPlusSign
                     variant="heading"
-                    color={colors.text}
+                    color={
+                      analytics.grossPnlPaise >= 0 ? colors.success : colors.danger
+                    }
                     style={{ marginTop: 4 }}
                   />
-                  <Text style={[typography.caption, { color: colors.muted }]}>
-                    Bucket bal:{' '}
-                    {formatCurrency(tradingBucketSummary?.remainingPaise ?? 0)}
+                  <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
+                    Charges: {formatCurrency(analytics.totalChargesPaise)}
                   </Text>
                 </View>
               </View>
 
-              <View style={[styles.actionRow, { marginTop: spacing.lg }]}>
+              {/* 4-Tile KPI Grid: Total Trades, Win Rate, Total Profit, Total Loss */}
+              <View style={[styles.kpiGridRow, { marginTop: spacing.md }]}>
+                <View
+                  style={[
+                    styles.kpiTile,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                      borderRadius: radii.chip,
+                    },
+                  ]}
+                >
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Total Trades
+                  </Text>
+                  <Text style={[typography.heading, { color: colors.text, marginTop: 2 }]}>
+                    {analytics.totalTrades}
+                  </Text>
+                  <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
+                    {analytics.winCount}W • {analytics.lossCount}L
+                    {analytics.breakevenCount > 0 ? ` • ${analytics.breakevenCount}E` : ''}
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.kpiTile,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                      borderRadius: radii.chip,
+                    },
+                  ]}
+                >
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Win Rate
+                  </Text>
+                  <Text
+                    style={[
+                      typography.heading,
+                      {
+                        color:
+                          analytics.winRatePercent >= 50
+                            ? colors.success
+                            : analytics.totalTrades > 0
+                              ? colors.warning
+                              : colors.text,
+                        marginTop: 2,
+                      },
+                    ]}
+                  >
+                    {analytics.winRatePercent}%
+                  </Text>
+                  <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
+                    Today:{' '}
+                    {formatCurrency(analytics.todayPnlPaise, { showPlusSign: true })}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={[styles.kpiGridRow, { marginTop: 8 }]}>
+                <View
+                  style={[
+                    styles.kpiTile,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                      borderRadius: radii.chip,
+                    },
+                  ]}
+                >
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Total Profit
+                  </Text>
+                  <AmountText
+                    amountPaise={analytics.totalProfitPaise}
+                    showPlusSign
+                    variant="heading"
+                    color={colors.success}
+                    style={{ marginTop: 2 }}
+                  />
+                  <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
+                    Avg win: {formatCurrency(analytics.avgWinPaise)}
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.kpiTile,
+                    {
+                      backgroundColor: colors.surfaceElevated,
+                      borderColor: colors.border,
+                      borderRadius: radii.chip,
+                    },
+                  ]}
+                >
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    Total Loss
+                  </Text>
+                  <AmountText
+                    amountPaise={
+                      analytics.totalLossPaise > 0 ? -analytics.totalLossPaise : 0
+                    }
+                    variant="heading"
+                    color={
+                      analytics.totalLossPaise > 0 ? colors.danger : colors.muted
+                    }
+                    style={{ marginTop: 2 }}
+                  />
+                  <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
+                    Max loss:{' '}
+                    {analytics.biggestLossPaise > 0
+                      ? formatCurrency(-analytics.biggestLossPaise)
+                      : formatCurrency(0)}
+                  </Text>
+                </View>
+              </View>
+
+              <View
+                style={[
+                  styles.rowBetween,
+                  { marginTop: spacing.md, paddingHorizontal: 2 },
+                ]}
+              >
+                <Text style={[typography.caption, { color: colors.muted }]}>
+                  Monthly Cap: {formatCurrency(settings.monthlyTradingCapPaise)}
+                </Text>
+                <Text style={[typography.caption, { color: colors.muted }]}>
+                  Bucket bal: {formatCurrency(tradingBucketSummary?.remainingPaise ?? 0)}
+                </Text>
+              </View>
+
+              <View style={[styles.actionRow, { marginTop: spacing.md }]}>
                 <Button
                   label="Log Trade"
                   leftIcon={<Plus size={16} color={colors.white} />}
@@ -441,6 +592,18 @@ export function TradingAndPortfolioView({
                 />
               </View>
             </Card>
+
+            {/* Daily P&L Heatmap Calendar */}
+            <TradingCalendarCard
+              trades={trades}
+              monthKey={activeCalendarMonth}
+              currentMonthKey={currentMonthKey}
+              onChangeMonth={setSelectedCalendarMonth}
+              onSelectTrade={(tr) => {
+                setEditingTrade(tr);
+                setTradeSheetOpen(true);
+              }}
+            />
 
             {/* Notion Trade Journal Sync Card */}
             <Card glass>
@@ -518,64 +681,7 @@ export function TradingAndPortfolioView({
               </View>
             </Card>
 
-            {/* Key Trading Stats */}
-            <Card glass>
-              <Text style={[typography.heading, { color: colors.text }]}>
-                Performance Metrics
-              </Text>
-              <View style={[styles.metricsGrid, { marginTop: spacing.md }]}>
-                <View style={styles.metricCol}>
-                  <Text style={[typography.caption, { color: colors.muted }]}>
-                    Win Rate
-                  </Text>
-                  <Text style={[typography.heading, { color: colors.text }]}>
-                    {analytics.winRatePercent}% ({analytics.winCount}W /{' '}
-                    {analytics.lossCount}L)
-                  </Text>
-                </View>
-                <View style={[styles.metricCol, { alignItems: 'flex-end' }]}>
-                  <Text style={[typography.caption, { color: colors.muted }]}>
-                    Today P&L
-                  </Text>
-                  <AmountText
-                    amountPaise={analytics.todayPnlPaise}
-                    showPlusSign
-                    variant="heading"
-                    color={
-                      analytics.todayPnlPaise >= 0 ? colors.success : colors.danger
-                    }
-                  />
-                </View>
-              </View>
-
-              <View style={[styles.metricsGrid, { marginTop: spacing.md }]}>
-                <View style={styles.metricCol}>
-                  <Text style={[typography.caption, { color: colors.muted }]}>
-                    Avg Win / Avg Loss
-                  </Text>
-                  <Text style={[typography.bodySemibold, { color: colors.text }]}>
-                    {formatCurrency(analytics.avgWinPaise)} /{' '}
-                    {formatCurrency(analytics.avgLossPaise)}
-                  </Text>
-                </View>
-                <View style={[styles.metricCol, { alignItems: 'flex-end' }]}>
-                  <Text style={[typography.caption, { color: colors.muted }]}>
-                    Biggest Loss
-                  </Text>
-                  <AmountText
-                    amountPaise={
-                      analytics.biggestLossPaise > 0
-                        ? -analytics.biggestLossPaise
-                        : 0
-                    }
-                    variant="bodySemibold"
-                    color={
-                      analytics.biggestLossPaise > 0 ? colors.danger : colors.muted
-                    }
-                  />
-                </View>
-              </View>
-            </Card>
+            {/* Key Trading Stats card removed/merged into clean Trading Overview KPI tiles above */}
 
             {/* Charts: Cumulative P&L Line + Monthly Bars + Win/Loss Donut */}
             {trades.length > 0 ? (
@@ -1195,6 +1301,16 @@ const styles = StyleSheet.create({
   },
   metricCol: {
     flex: 1,
+  },
+  kpiGridRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  kpiTile: {
+    flex: 1,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderWidth: 1,
   },
   actionRow: {
     flexDirection: 'row',
