@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
   AlertOctagon,
   ArrowDownLeft,
@@ -13,8 +13,8 @@ import {
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react-native';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   AmountText,
@@ -36,6 +36,7 @@ import { TradingCalendarCard } from './TradingCalendarCard';
 import { TradingLimitsSheet } from './TradingLimitsSheet';
 import { WithdrawProfitSheet } from './WithdrawProfitSheet';
 import {
+  diffNotionSyncedTrades,
   fetchNotionStatus,
   NotionJournalStatus,
   pullTradesFromNotionBackend,
@@ -133,29 +134,156 @@ export function TradingAndPortfolioView({
   const [notionSyncing, setNotionSyncing] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
-  useEffect(() => {
-    void clearLegacyStoredNotionConfig();
-    if (!authToken || !apiBaseUrl) return;
-    let active = true;
-    void fetchNotionStatus({ baseUrl: apiBaseUrl, token: authToken }).then(
-      async (res) => {
-        if (!active || !res.ok) return;
-        setNotionStatus(res.data);
-        if (res.data.connected && res.data.autoSync) {
-          const pullRes = await pullTradesFromNotionBackend({
+  const tradesRef = useRef(trades);
+  tradesRef.current = trades;
+  const notionStatusRef = useRef(notionStatus);
+  notionStatusRef.current = notionStatus;
+  const syncInFlightRef = useRef(false);
+  const lastAutoPullAtRef = useRef(0);
+  const screenFocusedRef = useRef(true);
+
+  const syncNotionFromBackend = useCallback(
+    async (options: { force?: boolean; silent?: boolean } = {}) => {
+      const { force = false, silent = false } = options;
+      if (!authToken || !apiBaseUrl) return;
+      if (syncInFlightRef.current) return;
+
+      const nowMs = Date.now();
+      if (!force && nowMs - lastAutoPullAtRef.current < 8_000) {
+        return;
+      }
+
+      syncInFlightRef.current = true;
+      if (!silent) setNotionSyncing(true);
+      try {
+        let activeStatus = notionStatusRef.current;
+        if (!activeStatus || force) {
+          const statusRes = await fetchNotionStatus({
             baseUrl: apiBaseUrl,
             token: authToken,
           });
-          if (active && pullRes.ok && pullRes.data.trades.length > 0) {
-            await upsertTrades(pullRes.data.trades);
+          if (!statusRes.ok) {
+            if (!silent) setToast(statusRes.error);
+            return;
           }
+          activeStatus = statusRes.data;
+          notionStatusRef.current = statusRes.data;
+          setNotionStatus(statusRes.data);
         }
+
+        if (!activeStatus.connected) {
+          if (force) setNotionSheetOpen(true);
+          return;
+        }
+        if (!force && !activeStatus.autoSync) {
+          return;
+        }
+
+        const pullRes = await pullTradesFromNotionBackend({
+          baseUrl: apiBaseUrl,
+          token: authToken,
+        });
+        lastAutoPullAtRef.current = Date.now();
+
+        if (!pullRes.ok) {
+          if (!silent) setToast(pullRes.error);
+          if (force && pullRes.statusCode === 409) {
+            setNotionSheetOpen(true);
+          }
+          return;
+        }
+
+        const { added, updated, changed } = diffNotionSyncedTrades(
+          pullRes.data.trades,
+          tradesRef.current
+        );
+
+        if (changed.length > 0) {
+          await upsertTrades(changed);
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          if (added.length > 0 && updated.length === 0) {
+            setToast(
+              `Synced ${added.length} new trade${added.length === 1 ? '' : 's'} from Notion`
+            );
+          } else if (added.length > 0) {
+            setToast(
+              `Synced ${added.length} new & ${updated.length} updated trade${
+                changed.length === 1 ? '' : 's'
+              } from Notion`
+            );
+          } else {
+            setToast(
+              `Updated ${updated.length} trade${updated.length === 1 ? '' : 's'} from Notion`
+            );
+          }
+        } else if (!silent) {
+          setToast(
+            `Up to date (${pullRes.data.trades.length} Notion trade${
+              pullRes.data.trades.length === 1 ? '' : 's'
+            })`
+          );
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        if (!silent) setNotionSyncing(false);
       }
-    );
+    },
+    [authToken, apiBaseUrl, upsertTrades]
+  );
+
+  useEffect(() => {
+    void clearLegacyStoredNotionConfig();
+    if (!authToken || !apiBaseUrl) return;
+    void syncNotionFromBackend({ force: false, silent: true });
+  }, [authToken, apiBaseUrl, syncNotionFromBackend]);
+
+  // Automatically sync when returning to this screen or periodically in foreground
+  useFocusEffect(
+    useCallback(() => {
+      screenFocusedRef.current = true;
+      void syncNotionFromBackend({ force: false, silent: true });
+
+      const timer = setInterval(() => {
+        if (
+          screenFocusedRef.current &&
+          AppState.currentState === 'active'
+        ) {
+          void syncNotionFromBackend({ force: false, silent: true });
+        }
+      }, 20_000);
+
+      return () => {
+        screenFocusedRef.current = false;
+        clearInterval(timer);
+      };
+    }, [syncNotionFromBackend])
+  );
+
+  // Immediately pull new Notion rows when switching back from the Notion app
+  useEffect(() => {
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active' && screenFocusedRef.current) {
+        void syncNotionFromBackend({ force: false, silent: true });
+      }
+    });
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const handleWindowFocus = () => {
+        if (screenFocusedRef.current) {
+          void syncNotionFromBackend({ force: false, silent: true });
+        }
+      };
+      window.addEventListener('focus', handleWindowFocus);
+      return () => {
+        appStateSub.remove();
+        window.removeEventListener('focus', handleWindowFocus);
+      };
+    }
+
     return () => {
-      active = false;
+      appStateSub.remove();
     };
-  }, [authToken, apiBaseUrl, upsertTrades]);
+  }, [syncNotionFromBackend]);
 
   const now = useMemo(() => new Date(), []);
   const todayIso = toISODateString(now);
@@ -241,33 +369,7 @@ export function TradingAndPortfolioView({
   };
 
   const handleQuickNotionSync = async () => {
-    if (!authToken || !apiBaseUrl || !notionStatus?.connected) {
-      setNotionSheetOpen(true);
-      return;
-    }
-    setNotionSyncing(true);
-    try {
-      const res = await pullTradesFromNotionBackend({
-        baseUrl: apiBaseUrl,
-        token: authToken,
-      });
-      if (!res.ok) {
-        setToast(res.error);
-        if (res.statusCode === 409) {
-          setNotionSheetOpen(true);
-        }
-        return;
-      }
-      await upsertTrades(res.data.trades);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setToast(
-        `Synced ${res.data.trades.length} trade${
-          res.data.trades.length === 1 ? '' : 's'
-        } from Notion`
-      );
-    } finally {
-      setNotionSyncing(false);
-    }
+    await syncNotionFromBackend({ force: true, silent: false });
   };
 
   const maxMonthlyBarAbs = useMemo(

@@ -502,3 +502,51 @@ export function buildNotionPagePropertiesForTrade(
 
   return properties;
 }
+
+function hasTradeChanged(incoming: TradeEntry, current: TradeEntry): boolean {
+  return (
+    incoming.date !== current.date ||
+    incoming.instrument !== current.instrument ||
+    incoming.symbol !== current.symbol ||
+    incoming.side !== current.side ||
+    incoming.quantity !== current.quantity ||
+    incoming.entryPricePaise !== current.entryPricePaise ||
+    incoming.exitPricePaise !== current.exitPricePaise ||
+    incoming.chargesPaise !== current.chargesPaise ||
+    incoming.realizedPnlPaise !== current.realizedPnlPaise ||
+    incoming.tag !== current.tag ||
+    (incoming.notes ?? '') !== (current.notes ?? '')
+  );
+}
+
+/**
+ * Returns only newly added or modified Notion trades compared to the local store,
+ * avoiding redundant disk writes and UI re-renders during background polling.
+ */
+export function diffNotionSyncedTrades(
+  incoming: TradeEntry[],
+  existing: TradeEntry[]
+): {
+  added: TradeEntry[];
+  updated: TradeEntry[];
+  changed: TradeEntry[];
+} {
+  const existingById = new Map(existing.map((t) => [t.id, t]));
+  const added: TradeEntry[] = [];
+  const updated: TradeEntry[] = [];
+
+  for (const item of incoming) {
+    const current = existingById.get(item.id);
+    if (!current) {
+      added.push(item);
+    } else if (hasTradeChanged(item, current)) {
+      updated.push(item);
+    }
+  }
+
+  return {
+    added,
+    updated,
+    changed: [...added, ...updated],
+  };
+}

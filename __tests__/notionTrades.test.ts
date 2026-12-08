@@ -1,5 +1,6 @@
 import {
   buildNotionPagePropertiesForTrade,
+  diffNotionSyncedTrades,
   extractNotionDatabaseId,
   mapNotionPageToTrade,
   NOTION_VERSION,
@@ -148,5 +149,67 @@ describe('Notion Trade Journal integration helpers', () => {
     expect(mapped!.side).toBe('buy');
     expect(mapped!.quantity).toBe(25);
     expect(mapped!.realizedPnlPaise).toBe(-16_000);
+  });
+
+  it('diffs incoming Notion trades to detect only added or modified rows', () => {
+    const existing: TradeEntry[] = [
+      {
+        id: 'notion-1',
+        date: '2026-12-08',
+        instrument: 'stock',
+        symbol: 'INFY',
+        side: 'buy',
+        quantity: 10,
+        entryPricePaise: 150_000,
+        exitPricePaise: 152_000,
+        chargesPaise: 500,
+        realizedPnlPaise: 19_500,
+        tag: 'intraday',
+        createdAt: '2026-12-08T10:00:00Z',
+      },
+      {
+        id: 'notion-2',
+        date: '2026-12-08',
+        instrument: 'fno',
+        symbol: 'NIFTY',
+        side: 'buy',
+        quantity: 50,
+        entryPricePaise: 10_000,
+        exitPricePaise: 11_000,
+        chargesPaise: 1_000,
+        realizedPnlPaise: 49_000,
+        tag: 'intraday',
+        createdAt: '2026-12-08T11:00:00Z',
+      },
+    ];
+
+    const unchanged = diffNotionSyncedTrades(existing, existing);
+    expect(unchanged.changed).toEqual([]);
+
+    const withNewAndEdited = diffNotionSyncedTrades(
+      [
+        { ...existing[0]!, realizedPnlPaise: 21_500 },
+        existing[1]!,
+        {
+          id: 'notion-3',
+          date: '2026-12-08',
+          instrument: 'stock',
+          symbol: 'TCS',
+          side: 'buy',
+          quantity: 2,
+          entryPricePaise: 400_000,
+          exitPricePaise: 405_000,
+          chargesPaise: 200,
+          realizedPnlPaise: 9_800,
+          tag: 'swing',
+          createdAt: '2026-12-08T12:00:00Z',
+        },
+      ],
+      existing
+    );
+
+    expect(withNewAndEdited.added.map((t) => t.symbol)).toEqual(['TCS']);
+    expect(withNewAndEdited.updated.map((t) => t.symbol)).toEqual(['INFY']);
+    expect(withNewAndEdited.changed).toHaveLength(2);
   });
 });
