@@ -608,6 +608,33 @@ export default function HomeScreen() {
                 Trading
               </Text>
             </Pressable>
+
+            <Pressable
+              onPress={() => router.push('/loans')}
+              accessibilityRole="button"
+              accessibilityLabel="Open loans and credit cards"
+              style={({ pressed }) => [
+                styles.actionPill,
+                {
+                  backgroundColor: isDark
+                    ? colors.glassFill
+                    : colors.surfaceElevated,
+                  borderColor: isDark ? colors.glassBorder : colors.border,
+                  borderWidth: 1,
+                  opacity: pressed ? 0.8 : 1,
+                },
+              ]}
+            >
+              <CreditCard size={16} color={colors.emis} />
+              <Text
+                style={[
+                  typography.bodyMedium,
+                  { color: colors.text, marginLeft: 6, fontSize: 14 },
+                ]}
+              >
+                Cards
+              </Text>
+            </Pressable>
           </View>
 
           {/* Scheduled Stream Arrival Prompt */}
