@@ -4,6 +4,10 @@ import {
   computeTradeRealizedPnlPaise,
   estimateMonthlyInvestmentPaise,
   filterTradesByDateRange,
+  getHoldingDateStatus,
+  getHoldingPeriodStatus,
+  getHoldingRecentDayStrip,
+  getHoldingRecentMonthStrip,
   getInvestmentPlanScheduleLabel,
   getNextSipDueInfo,
   getPresetDateBounds,
@@ -337,6 +341,59 @@ describe('Trading journal analytics & long-term holdings calculations', () => {
     expect(
       getInvestmentPlanScheduleLabel(monthlySip, new Date(2026, 5, 10))
     ).toContain('SIP Day 15 • in 5d');
+  });
+
+  it('tracks per-day and per-month Paid / Not Paid status strips for daily plans and SIPs', () => {
+    const dailyPlan: Holding = {
+      id: 'hd-status',
+      name: 'Daily Bank RD',
+      type: 'daily_plan',
+      cadence: 'daily',
+      installmentPaise: 50_000,
+      investedPaise: 100_000,
+      currentValuePaise: 100_000,
+      paidDates: ['2026-12-08', '2026-12-09'],
+      skippedDates: ['2026-12-10'],
+      lastContributionDate: '2026-12-09',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    };
+
+    expect(getHoldingDateStatus(dailyPlan, '2026-12-08')).toBe('paid');
+    expect(getHoldingDateStatus(dailyPlan, '2026-12-10')).toBe('not_paid');
+    expect(getHoldingDateStatus(dailyPlan, '2026-12-07')).toBe('pending');
+    expect(getHoldingPeriodStatus(dailyPlan, '2026-12-10')).toBe('not_paid');
+
+    const dayStrip = getHoldingRecentDayStrip(dailyPlan, 7, '2026-12-10');
+    expect(dayStrip).toHaveLength(7);
+    expect(dayStrip[6]?.dateIso).toBe('2026-12-10');
+    expect(dayStrip[6]?.status).toBe('not_paid');
+    expect(dayStrip[5]?.status).toBe('paid');
+
+    const monthlySip: Holding = {
+      id: 'hs-status',
+      name: 'Parag Parikh SIP',
+      type: 'mutual_fund_sip',
+      cadence: 'monthly',
+      installmentPaise: 500_000,
+      sipDayOfMonth: 10,
+      investedPaise: 1_000_000,
+      currentValuePaise: 1_050_000,
+      paidDates: ['2026-10-10', '2026-12-10'],
+      skippedDates: ['2026-11-10'],
+      lastContributionDate: '2026-12-10',
+      updatedAt: '2026-12-10T00:00:00.000Z',
+    };
+
+    expect(getHoldingPeriodStatus(monthlySip, '2026-12-10')).toBe('paid');
+    expect(getHoldingPeriodStatus(monthlySip, '2026-11-15')).toBe('not_paid');
+
+    const monthStrip = getHoldingRecentMonthStrip(monthlySip, 4, '2026-12-10');
+    expect(monthStrip.map((m) => [m.label, m.status])).toEqual([
+      ['Sep', 'pending'],
+      ['Oct', 'paid'],
+      ['Nov', 'not_paid'],
+      ['Dec', 'paid'],
+    ]);
   });
 });
 

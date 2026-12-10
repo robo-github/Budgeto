@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   Bike,
   CandlestickChart,
+  Check,
   CheckCircle2,
   CreditCard,
   PiggyBank,
@@ -49,6 +50,7 @@ import {
   filterVisibleBucketSummaries,
   getEmiFundingStatus,
   getGoalTrackStatus,
+  getHoldingPeriodStatus,
   getLoanDueStatus,
   getVisibleQuickActions,
 } from '@/lib/calculations';
@@ -87,6 +89,9 @@ export default function HomeScreen() {
   const confirmSalaryStream = useFinanceStore((s) => s.confirmSalaryStream);
   const markLoanEmiPaid = useFinanceStore((s) => s.markLoanEmiPaid);
   const undoLoanPayment = useFinanceStore((s) => s.undoLoanPayment);
+  const setHoldingPaymentStatus = useFinanceStore(
+    (s) => s.setHoldingPaymentStatus
+  );
   const lastAutoPostedCount = useFinanceStore((s) => s.lastAutoPostedCount);
   const clearAutoPostedNotice = useFinanceStore(
     (s) => s.clearAutoPostedNotice
@@ -105,7 +110,8 @@ export default function HomeScreen() {
   const [snackbarMessage, setSnackbarMessage] = useState<string | null>(null);
 
   const now = useMemo(() => new Date(), []);
-  const currentMonthKey = toMonthKey(toISODateString(now));
+  const todayIso = useMemo(() => toISODateString(now), [now]);
+  const currentMonthKey = useMemo(() => toMonthKey(todayIso), [todayIso]);
   const greeting = getGreeting(now.getHours());
 
   const bucketSummaries = useMemo(
@@ -901,45 +907,156 @@ export default function HomeScreen() {
                       h.sipDayOfMonth
                   )
                   .slice(0, 3)
-                  .map((h) => (
-                    <Pressable
-                      key={h.id}
-                      onPress={() => router.push('/portfolio' as Href)}
-                      style={{
-                        flexDirection: 'row',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        paddingVertical: 4,
-                      }}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text
-                          style={[
-                            typography.bodySemibold,
-                            { color: colors.text },
-                          ]}
+                  .map((h) => {
+                    const planStatus = getHoldingPeriodStatus(h, todayIso);
+                    const isPaid = planStatus === 'paid';
+                    const isNotPaid = planStatus === 'not_paid';
+                    return (
+                      <View
+                        key={h.id}
+                        style={{
+                          paddingVertical: 6,
+                          gap: 6,
+                        }}
+                      >
+                        <Pressable
+                          onPress={() => router.push('/portfolio' as Href)}
+                          style={{
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                          }}
                         >
-                          {h.name}
-                        </Text>
-                        <Text
-                          style={[typography.caption, { color: colors.muted }]}
-                        >
-                          {h.cadence === 'daily'
-                            ? `Daily bank invest${h.accountName ? ` • ${h.accountName}` : ''
-                            }`
-                            : `Monthly SIP • Day ${h.sipDayOfMonth ?? '—'}${h.accountName ? ` • ${h.accountName}` : ''
-                            }`}
-                        </Text>
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={[
+                                typography.bodySemibold,
+                                { color: colors.text },
+                              ]}
+                            >
+                              {h.name}
+                            </Text>
+                            <Text
+                              style={[typography.caption, { color: colors.muted }]}
+                            >
+                              {h.cadence === 'daily'
+                                ? `Daily bank invest${
+                                    h.accountName ? ` • ${h.accountName}` : ''
+                                  }`
+                                : `Monthly SIP • Day ${h.sipDayOfMonth ?? '—'}${
+                                    h.accountName ? ` • ${h.accountName}` : ''
+                                  }`}
+                            </Text>
+                          </View>
+                          {h.installmentPaise ? (
+                            <AmountText
+                              amountPaise={h.installmentPaise}
+                              variant="bodySemibold"
+                              color={colors.primary}
+                            />
+                          ) : null}
+                        </Pressable>
+
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          <Pressable
+                            onPress={() => {
+                              void setHoldingPaymentStatus({
+                                holdingId: h.id,
+                                dateIso: todayIso,
+                                status: isPaid ? 'pending' : 'paid',
+                              });
+                              setSnackbarMessage(
+                                isPaid
+                                  ? `Cleared status for ${h.name}`
+                                  : `Marked ${h.name} Paid`
+                              );
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Mark ${h.name} paid`}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              paddingHorizontal: 10,
+                              paddingVertical: 4,
+                              borderRadius: radii.pill,
+                              borderWidth: 1,
+                              backgroundColor: isPaid
+                                ? colors.successSoft
+                                : colors.surfaceElevated,
+                              borderColor: isPaid
+                                ? colors.success
+                                : colors.border,
+                            }}
+                          >
+                            <Check
+                              size={12}
+                              color={isPaid ? colors.success : colors.muted}
+                            />
+                            <Text
+                              style={[
+                                typography.caption,
+                                {
+                                  color: isPaid ? colors.success : colors.text,
+                                  fontSize: 11,
+                                },
+                              ]}
+                            >
+                              Paid
+                            </Text>
+                          </Pressable>
+
+                          <Pressable
+                            onPress={() => {
+                              void setHoldingPaymentStatus({
+                                holdingId: h.id,
+                                dateIso: todayIso,
+                                status: isNotPaid ? 'pending' : 'not_paid',
+                              });
+                              setSnackbarMessage(
+                                isNotPaid
+                                  ? `Cleared status for ${h.name}`
+                                  : `Marked ${h.name} Not Paid`
+                              );
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Mark ${h.name} not paid`}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              paddingHorizontal: 10,
+                              paddingVertical: 4,
+                              borderRadius: radii.pill,
+                              borderWidth: 1,
+                              backgroundColor: isNotPaid
+                                ? colors.dangerSoft
+                                : colors.surfaceElevated,
+                              borderColor: isNotPaid
+                                ? colors.danger
+                                : colors.border,
+                            }}
+                          >
+                            <X
+                              size={12}
+                              color={isNotPaid ? colors.danger : colors.muted}
+                            />
+                            <Text
+                              style={[
+                                typography.caption,
+                                {
+                                  color: isNotPaid ? colors.danger : colors.text,
+                                  fontSize: 11,
+                                },
+                              ]}
+                            >
+                              Not Paid
+                            </Text>
+                          </Pressable>
+                        </View>
                       </View>
-                      {h.installmentPaise ? (
-                        <AmountText
-                          amountPaise={h.installmentPaise}
-                          variant="bodySemibold"
-                          color={colors.primary}
-                        />
-                      ) : null}
-                    </Pressable>
-                  ))}
+                    );
+                  })}
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
                   <Button
                     label="+ Daily Plan"

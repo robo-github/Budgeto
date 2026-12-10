@@ -4,6 +4,7 @@ import {
   AlertOctagon,
   ArrowDownLeft,
   CandlestickChart,
+  Check,
   Lightbulb,
   Link2,
   PiggyBank,
@@ -12,6 +13,7 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Trash2,
+  X,
 } from 'lucide-react-native';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -59,10 +61,14 @@ import {
   computeMonthBucketSummaries,
   estimateMonthlyInvestmentPaise,
   filterTradesByDateRange,
+  getHoldingPeriodStatus,
+  getHoldingRecentDayStrip,
+  getHoldingRecentMonthStrip,
   getInvestmentPlanScheduleLabel,
   getPresetDateBounds,
   HOLDING_TYPE_META,
   isValidIsoDate,
+  PlanDayPaymentStatus,
   summarizeHoldings,
   TradeDateFilterPreset,
 } from '@/lib/calculations';
@@ -101,7 +107,9 @@ export function TradingAndPortfolioView({
   const holdings = useFinanceStore((s) => s.holdings);
   const upsertTrade = useFinanceStore((s) => s.upsertTrade);
   const upsertTrades = useFinanceStore((s) => s.upsertTrades);
-  const upsertHolding = useFinanceStore((s) => s.upsertHolding);
+  const setHoldingPaymentStatus = useFinanceStore(
+    (s) => s.setHoldingPaymentStatus
+  );
   const deleteTrade = useFinanceStore((s) => s.deleteTrade);
   const deleteTrades = useFinanceStore((s) => s.deleteTrades);
   const deleteHolding = useFinanceStore((s) => s.deleteHolding);
@@ -468,18 +476,38 @@ export function TradingAndPortfolioView({
     setHoldingSheetOpen(true);
   };
 
-  const handleLogInstallment = async (holding: Holding) => {
-    const inst = holding.installmentPaise ?? 0;
-    if (inst <= 0) return;
-    await upsertHolding({
-      ...holding,
-      investedPaise: holding.investedPaise + inst,
-      currentValuePaise: holding.currentValuePaise + inst,
-      lastContributionDate: todayIso,
-      updatedAt: new Date().toISOString(),
+  const handleSetPlanStatus = async (
+    holding: Holding,
+    dateIso: string,
+    status: PlanDayPaymentStatus
+  ) => {
+    await setHoldingPaymentStatus({
+      holdingId: holding.id,
+      dateIso,
+      status,
     });
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    setToast(`Logged ${formatCurrency(inst)} into ${holding.name}`);
+    const label =
+      status === 'paid'
+        ? `Marked ${holding.name} Paid (${formatDisplayDate(dateIso)})`
+        : status === 'not_paid'
+          ? `Marked ${holding.name} Not Paid (${formatDisplayDate(dateIso)})`
+          : `Cleared status for ${holding.name} (${formatDisplayDate(dateIso)})`;
+    setToast(label);
+  };
+
+  const handleCycleStripStatus = (
+    holding: Holding,
+    dateIso: string,
+    current: PlanDayPaymentStatus
+  ) => {
+    const next: PlanDayPaymentStatus =
+      current === 'pending'
+        ? 'paid'
+        : current === 'paid'
+          ? 'not_paid'
+          : 'pending';
+    void handleSetPlanStatus(holding, dateIso, next);
   };
 
   const handleQuickNotionSync = async () => {
@@ -1449,90 +1477,357 @@ export function TradingAndPortfolioView({
                     const gain = h.currentValuePaise - h.investedPaise;
                     const meta = HOLDING_TYPE_META[h.type];
                     const scheduleLabel = getInvestmentPlanScheduleLabel(h, now);
-                    const hasInstallment =
-                      (h.installmentPaise ?? 0) > 0 &&
-                      h.cadence !== 'one_time';
+                    const isRecurringPlan =
+                      h.cadence === 'daily' ||
+                      h.cadence === 'monthly' ||
+                      Boolean(h.sipDayOfMonth);
+                    const currentStatus = isRecurringPlan
+                      ? getHoldingPeriodStatus(h, todayIso)
+                      : 'pending';
+                    const dayStrip =
+                      h.cadence === 'daily'
+                        ? getHoldingRecentDayStrip(h, 7, todayIso)
+                        : [];
+                    const monthStrip =
+                      isRecurringPlan && h.cadence !== 'daily'
+                        ? getHoldingRecentMonthStrip(h, 4, todayIso)
+                        : [];
+
+                    const statusBadgeLabel =
+                      currentStatus === 'paid'
+                        ? h.cadence === 'daily'
+                          ? 'Paid Today'
+                          : 'Paid This Mo'
+                        : currentStatus === 'not_paid'
+                          ? 'Not Paid'
+                          : 'Pending';
+                    const statusBadgeColor =
+                      currentStatus === 'paid'
+                        ? colors.success
+                        : currentStatus === 'not_paid'
+                          ? colors.danger
+                          : colors.muted;
+                    const statusBadgeBg =
+                      currentStatus === 'paid'
+                        ? colors.successSoft
+                        : currentStatus === 'not_paid'
+                          ? colors.dangerSoft
+                          : colors.surfaceElevated;
+
                     return (
                       <View
                         key={h.id}
                         style={[
-                          styles.tradeRow,
+                          styles.historyRow,
                           { borderBottomColor: colors.border },
                         ]}
                       >
-                        <Pressable
-                          onPress={() => {
-                            setEditingHolding(h);
-                            setHoldingSheetOpen(true);
-                          }}
-                          style={{ flex: 1 }}
-                        >
-                          <Text
-                            style={[
-                              typography.bodySemibold,
-                              { color: colors.text },
-                            ]}
+                        <View style={styles.tradeRowNoBorder}>
+                          <Pressable
+                            onPress={() => {
+                              setEditingHolding(h);
+                              setHoldingSheetOpen(true);
+                            }}
+                            style={{ flex: 1 }}
                           >
-                            {h.name}
-                          </Text>
-                          <Text
-                            style={[
-                              typography.caption,
-                              { color: colors.muted, marginTop: 2 },
-                            ]}
-                          >
-                            {meta.label}
-                            {scheduleLabel ? ` • ${scheduleLabel}` : ''} • Invested{' '}
-                            {formatCurrency(h.investedPaise)}
-                          </Text>
-                        </Pressable>
-
-                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                          <AmountText
-                            amountPaise={h.currentValuePaise}
-                            variant="bodySemibold"
-                            color={colors.text}
-                          />
-                          {hasInstallment ? (
-                            <Pressable
-                              onPress={() => void handleLogInstallment(h)}
-                              accessibilityRole="button"
-                              accessibilityLabel={`Log installment for ${h.name}`}
-                              style={{
-                                backgroundColor: colors.primarySoft,
-                                borderRadius: radii.pill,
-                                paddingHorizontal: 10,
-                                paddingVertical: 4,
-                              }}
-                            >
+                            <View style={styles.planTitleRow}>
                               <Text
                                 style={[
-                                  typography.caption,
-                                  { color: colors.primary, fontSize: 11 },
+                                  typography.bodySemibold,
+                                  { color: colors.text, flexShrink: 1 },
                                 ]}
+                                numberOfLines={1}
                               >
-                                + Log {formatCurrency(h.installmentPaise!)}
+                                {h.name}
                               </Text>
-                            </Pressable>
-                          ) : (
+                              {isRecurringPlan ? (
+                                <View
+                                  style={[
+                                    styles.planStatusPill,
+                                    { backgroundColor: statusBadgeBg },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.planStatusText,
+                                      { color: statusBadgeColor },
+                                    ]}
+                                  >
+                                    {statusBadgeLabel}
+                                  </Text>
+                                </View>
+                              ) : null}
+                            </View>
+                            <Text
+                              style={[
+                                typography.caption,
+                                { color: colors.muted, marginTop: 2 },
+                              ]}
+                            >
+                              {meta.label}
+                              {scheduleLabel ? ` • ${scheduleLabel}` : ''} • Invested{' '}
+                              {formatCurrency(h.investedPaise)}
+                            </Text>
+                          </Pressable>
+
+                          <View style={{ alignItems: 'flex-end', gap: 4 }}>
                             <AmountText
-                              amountPaise={gain}
-                              showPlusSign
-                              variant="caption"
-                              color={gain >= 0 ? colors.success : colors.danger}
+                              amountPaise={h.currentValuePaise}
+                              variant="bodySemibold"
+                              color={colors.text}
                             />
-                          )}
+                            {!isRecurringPlan ? (
+                              <AmountText
+                                amountPaise={gain}
+                                showPlusSign
+                                variant="caption"
+                                color={gain >= 0 ? colors.success : colors.danger}
+                              />
+                            ) : null}
+                          </View>
+
+                          <Pressable
+                            onPress={() => setDeletingHolding(h)}
+                            hitSlop={8}
+                            style={{ marginLeft: spacing.sm }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Delete ${h.name}`}
+                          >
+                            <Trash2 size={16} color={colors.muted} />
+                          </Pressable>
                         </View>
 
-                        <Pressable
-                          onPress={() => setDeletingHolding(h)}
-                          hitSlop={8}
-                          style={{ marginLeft: spacing.sm }}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Delete ${h.name}`}
-                        >
-                          <Trash2 size={16} color={colors.muted} />
-                        </Pressable>
+                        {isRecurringPlan ? (
+                          <View style={{ marginTop: 8, gap: 8 }}>
+                            {/* Quick Paid / Not Paid Toggle for Today / Current Month */}
+                            <View style={styles.paidToggleRow}>
+                              <Pressable
+                                onPress={() =>
+                                  void handleSetPlanStatus(
+                                    h,
+                                    todayIso,
+                                    currentStatus === 'paid' ? 'pending' : 'paid'
+                                  )
+                                }
+                                accessibilityRole="button"
+                                accessibilityLabel={`Mark ${h.name} paid`}
+                                style={[
+                                  styles.paidToggleBtn,
+                                  {
+                                    backgroundColor:
+                                      currentStatus === 'paid'
+                                        ? colors.successSoft
+                                        : colors.surfaceElevated,
+                                    borderColor:
+                                      currentStatus === 'paid'
+                                        ? colors.success
+                                        : colors.border,
+                                  },
+                                ]}
+                              >
+                                <Check
+                                  size={13}
+                                  color={
+                                    currentStatus === 'paid'
+                                      ? colors.success
+                                      : colors.muted
+                                  }
+                                />
+                                <Text
+                                  style={[
+                                    styles.paidToggleText,
+                                    {
+                                      color:
+                                        currentStatus === 'paid'
+                                          ? colors.success
+                                          : colors.text,
+                                    },
+                                  ]}
+                                >
+                                  Paid
+                                </Text>
+                              </Pressable>
+
+                              <Pressable
+                                onPress={() =>
+                                  void handleSetPlanStatus(
+                                    h,
+                                    todayIso,
+                                    currentStatus === 'not_paid'
+                                      ? 'pending'
+                                      : 'not_paid'
+                                  )
+                                }
+                                accessibilityRole="button"
+                                accessibilityLabel={`Mark ${h.name} not paid`}
+                                style={[
+                                  styles.paidToggleBtn,
+                                  {
+                                    backgroundColor:
+                                      currentStatus === 'not_paid'
+                                        ? colors.dangerSoft
+                                        : colors.surfaceElevated,
+                                    borderColor:
+                                      currentStatus === 'not_paid'
+                                        ? colors.danger
+                                        : colors.border,
+                                  },
+                                ]}
+                              >
+                                <X
+                                  size={13}
+                                  color={
+                                    currentStatus === 'not_paid'
+                                      ? colors.danger
+                                      : colors.muted
+                                  }
+                                />
+                                <Text
+                                  style={[
+                                    styles.paidToggleText,
+                                    {
+                                      color:
+                                        currentStatus === 'not_paid'
+                                          ? colors.danger
+                                          : colors.text,
+                                    },
+                                  ]}
+                                >
+                                  Not Paid
+                                </Text>
+                              </Pressable>
+                            </View>
+
+                            {/* Daily 7-Day Interactive Strip (tap any day to mark Paid / Not Paid) */}
+                            {dayStrip.length > 0 ? (
+                              <View style={styles.stripRow}>
+                                {dayStrip.map((d) => {
+                                  const pillBg =
+                                    d.status === 'paid'
+                                      ? colors.successSoft
+                                      : d.status === 'not_paid'
+                                        ? colors.dangerSoft
+                                        : colors.surfaceElevated;
+                                  const pillBorder =
+                                    d.status === 'paid'
+                                      ? colors.success
+                                      : d.status === 'not_paid'
+                                        ? colors.danger
+                                        : d.isToday
+                                          ? colors.periwinkle
+                                          : colors.border;
+                                  const pillText =
+                                    d.status === 'paid'
+                                      ? colors.success
+                                      : d.status === 'not_paid'
+                                        ? colors.danger
+                                        : colors.muted;
+                                  return (
+                                    <Pressable
+                                      key={d.dateIso}
+                                      onPress={() =>
+                                        handleCycleStripStatus(h, d.dateIso, d.status)
+                                      }
+                                      accessibilityRole="button"
+                                      accessibilityLabel={`${d.dateIso} ${d.status}`}
+                                      style={[
+                                        styles.dayStripCell,
+                                        {
+                                          backgroundColor: pillBg,
+                                          borderColor: pillBorder,
+                                        },
+                                      ]}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.dayStripNum,
+                                          { color: colors.text },
+                                        ]}
+                                      >
+                                        {d.dayNumber}
+                                      </Text>
+                                      <Text
+                                        style={[
+                                          styles.dayStripState,
+                                          { color: pillText },
+                                        ]}
+                                      >
+                                        {d.status === 'paid'
+                                          ? '✓'
+                                          : d.status === 'not_paid'
+                                            ? '✕'
+                                            : '•'}
+                                      </Text>
+                                    </Pressable>
+                                  );
+                                })}
+                              </View>
+                            ) : null}
+
+                            {/* Monthly SIP 4-Month Interactive Strip */}
+                            {monthStrip.length > 0 ? (
+                              <View style={styles.stripRow}>
+                                {monthStrip.map((m) => {
+                                  const pillBg =
+                                    m.status === 'paid'
+                                      ? colors.successSoft
+                                      : m.status === 'not_paid'
+                                        ? colors.dangerSoft
+                                        : colors.surfaceElevated;
+                                  const pillBorder =
+                                    m.status === 'paid'
+                                      ? colors.success
+                                      : m.status === 'not_paid'
+                                        ? colors.danger
+                                        : m.isCurrentMonth
+                                          ? colors.periwinkle
+                                          : colors.border;
+                                  const pillText =
+                                    m.status === 'paid'
+                                      ? colors.success
+                                      : m.status === 'not_paid'
+                                        ? colors.danger
+                                        : colors.muted;
+                                  return (
+                                    <Pressable
+                                      key={m.monthKey}
+                                      onPress={() =>
+                                        handleCycleStripStatus(
+                                          h,
+                                          m.dateIso,
+                                          m.status
+                                        )
+                                      }
+                                      accessibilityRole="button"
+                                      accessibilityLabel={`${m.label} ${m.status}`}
+                                      style={[
+                                        styles.monthStripCell,
+                                        {
+                                          backgroundColor: pillBg,
+                                          borderColor: pillBorder,
+                                        },
+                                      ]}
+                                    >
+                                      <Text
+                                        style={[
+                                          styles.dayStripNum,
+                                          { color: pillText },
+                                        ]}
+                                      >
+                                        {m.label}{' '}
+                                        {m.status === 'paid'
+                                          ? '✓'
+                                          : m.status === 'not_paid'
+                                            ? '✕'
+                                            : '•'}
+                                      </Text>
+                                    </Pressable>
+                                  );
+                                })}
+                              </View>
+                            ) : null}
+                          </View>
+                        ) : null}
                       </View>
                     );
                   })}
@@ -1832,6 +2127,70 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
+  },
+  tradeRowNoBorder: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  planTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  planStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  planStatusText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  paidToggleRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  paidToggleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  paidToggleText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  stripRow: {
+    flexDirection: 'row',
+    gap: 5,
+  },
+  dayStripCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  monthStripCell: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  dayStripNum: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  dayStripState: {
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 1,
   },
 });
 

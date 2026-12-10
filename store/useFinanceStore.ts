@@ -186,6 +186,10 @@ interface FinanceStoreState {
     loanId: string;
     amountPaise: number;
   }) => Promise<Loan | null>;
+  markLoanNotPaid: (input: {
+    loanId: string;
+    monthKey?: string;
+  }) => Promise<Loan | null>;
   undoLoanPayment: (undo: LoanPaymentUndoPayload) => Promise<void>;
 
   upsertGoal: (goal: Goal) => Promise<Goal>;
@@ -210,6 +214,11 @@ interface FinanceStoreState {
     date?: string;
   }) => Promise<IncomeEntry>;
   upsertHolding: (holding: Holding) => Promise<Holding>;
+  setHoldingPaymentStatus: (input: {
+    holdingId: string;
+    dateIso: string;
+    status: 'paid' | 'not_paid' | 'pending';
+  }) => Promise<Holding | null>;
   deleteHolding: (holdingId: string) => Promise<void>;
 }
 
@@ -1174,6 +1183,9 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       emisPaid:
         !isCard && isPartial ? existing.emisPaid : existing.emisPaid + 1,
       lastPaidMonth: markMonthSettled ? monthKey : existing.lastPaidMonth,
+      skippedMonths: markMonthSettled
+        ? (existing.skippedMonths ?? []).filter((m) => m !== monthKey)
+        : existing.skippedMonths,
       totalRepaidPaise: (existing.totalRepaidPaise ?? 0) + repaidContribution,
       lastPaidAmountPaise: totalOutflow,
       lastPaidDate: effectiveDate,
@@ -1211,6 +1223,68 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     await repo.upsertLoan(updatedLoan);
     set((state) => ({
       loans: state.loans.map((l) => (l.id === loanId ? updatedLoan : l)),
+    }));
+    return updatedLoan;
+  },
+
+  markLoanNotPaid: async ({ loanId, monthKey }) => {
+    const existing = get().loans.find((l) => l.id === loanId);
+    if (!existing) return null;
+
+    const targetMonth = monthKey ?? toMonthKey(toISODateString(new Date()));
+    const history = existing.repaymentHistory ?? [];
+    const matchingEntry = history.find((e) => e.date.startsWith(targetMonth));
+
+    const repo = await getLocalFinanceRepository();
+    let nextOutstanding = existing.outstandingPaise;
+    let nextTotalRepaid = existing.totalRepaidPaise ?? 0;
+    let nextEmisPaid = existing.emisPaid;
+    let nextHistory = history;
+    let removedExpenseId: string | undefined;
+
+    if (matchingEntry) {
+      const principalReverted = Math.max(
+        0,
+        matchingEntry.amountPaise - (matchingEntry.lateFeePaise ?? 0)
+      );
+      nextOutstanding = existing.outstandingPaise + principalReverted;
+      nextTotalRepaid = Math.max(0, nextTotalRepaid - principalReverted);
+      nextEmisPaid = Math.max(0, existing.emisPaid - 1);
+      nextHistory = history.filter((e) => e.id !== matchingEntry.id);
+      if (matchingEntry.expenseId) {
+        removedExpenseId = matchingEntry.expenseId;
+        await repo.deleteExpense(matchingEntry.expenseId);
+      }
+    }
+
+    const prevEntry = nextHistory[0];
+    const nextSkipped = Array.from(
+      new Set([targetMonth, ...(existing.skippedMonths ?? [])])
+    );
+
+    const updatedLoan: Loan = {
+      ...existing,
+      outstandingPaise: nextOutstanding,
+      totalRepaidPaise: nextTotalRepaid,
+      emisPaid: nextEmisPaid,
+      lastPaidMonth:
+        existing.lastPaidMonth === targetMonth
+          ? prevEntry
+            ? toMonthKey(prevEntry.date)
+            : undefined
+          : existing.lastPaidMonth,
+      lastPaidAmountPaise: prevEntry ? prevEntry.amountPaise : undefined,
+      lastPaidDate: prevEntry ? prevEntry.date : undefined,
+      repaymentHistory: nextHistory,
+      skippedMonths: nextSkipped,
+    };
+
+    await repo.upsertLoan(updatedLoan);
+    set((state) => ({
+      loans: state.loans.map((l) => (l.id === loanId ? updatedLoan : l)),
+      ...(removedExpenseId
+        ? { expenses: state.expenses.filter((e) => e.id !== removedExpenseId) }
+        : {}),
     }));
     return updatedLoan;
   },
@@ -1452,6 +1526,81 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
       };
     });
     return holding;
+  },
+
+  setHoldingPaymentStatus: async ({ holdingId, dateIso, status }) => {
+    const existing = get().holdings.find((h) => h.id === holdingId);
+    if (!existing) return null;
+
+    const cleanDate = dateIso.trim();
+    const isMonthly = existing.cadence !== 'daily';
+    const matchPrefix = isMonthly ? cleanDate.slice(0, 7) : cleanDate;
+
+    const paidSet = new Set<string>(existing.paidDates ?? []);
+    if (existing.lastContributionDate) {
+      paidSet.add(existing.lastContributionDate);
+    }
+    const skippedSet = new Set<string>(existing.skippedDates ?? []);
+
+    const wasPaid = Array.from(paidSet).some((d) =>
+      isMonthly ? d.startsWith(matchPrefix) : d === matchPrefix
+    );
+    const inst = Math.max(0, Math.round(existing.installmentPaise ?? 0));
+
+    let nextInvested = existing.investedPaise;
+    let nextCurrent = existing.currentValuePaise;
+
+    if (status === 'paid') {
+      if (!wasPaid && inst > 0) {
+        nextInvested += inst;
+        nextCurrent += inst;
+      }
+      paidSet.add(cleanDate);
+      for (const s of Array.from(skippedSet)) {
+        if (isMonthly ? s.startsWith(matchPrefix) : s === matchPrefix) {
+          skippedSet.delete(s);
+        }
+      }
+    } else {
+      if (wasPaid && inst > 0) {
+        nextInvested = Math.max(0, nextInvested - inst);
+        nextCurrent = Math.max(0, nextCurrent - inst);
+      }
+      for (const p of Array.from(paidSet)) {
+        if (isMonthly ? p.startsWith(matchPrefix) : p === matchPrefix) {
+          paidSet.delete(p);
+        }
+      }
+      if (status === 'not_paid') {
+        skippedSet.add(cleanDate);
+      } else {
+        for (const s of Array.from(skippedSet)) {
+          if (isMonthly ? s.startsWith(matchPrefix) : s === matchPrefix) {
+            skippedSet.delete(s);
+          }
+        }
+      }
+    }
+
+    const sortedPaid = Array.from(paidSet).sort();
+    const updatedHolding: Holding = {
+      ...existing,
+      investedPaise: nextInvested,
+      currentValuePaise: nextCurrent,
+      paidDates: sortedPaid,
+      skippedDates: Array.from(skippedSet).sort(),
+      lastContributionDate: sortedPaid[sortedPaid.length - 1],
+      updatedAt: new Date().toISOString(),
+    };
+
+    const repo = await getLocalFinanceRepository();
+    await repo.upsertHolding(updatedHolding);
+    set((state) => ({
+      holdings: state.holdings.map((h) =>
+        h.id === holdingId ? updatedHolding : h
+      ),
+    }));
+    return updatedHolding;
   },
 
   deleteHolding: async (holdingId) => {

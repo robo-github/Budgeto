@@ -72,6 +72,14 @@ export function isCreditCardLoan(loan: Pick<Loan, 'type'>): boolean {
   return loan.type === 'credit_card';
 }
 
+export function isLoanMonthSkipped(
+  loan: Pick<Loan, 'skippedMonths' | 'lastPaidMonth'>,
+  monthKey: string
+): boolean {
+  if (loan.lastPaidMonth === monthKey) return false;
+  return (loan.skippedMonths ?? []).includes(monthKey);
+}
+
 export function getCreditCardSummary(loan: Loan): CreditCardSummary {
   const limitPaise = Math.max(0, Math.round(loan.creditLimitPaise ?? 0));
   const usedPaise = Math.max(0, Math.round(loan.outstandingPaise));

@@ -633,3 +633,138 @@ export function getInvestmentPlanScheduleLabel(
   return holding.accountName ? holding.accountName : null;
 }
 
+export type PlanDayPaymentStatus = 'paid' | 'not_paid' | 'pending';
+
+export interface PlanDayStripItem {
+  dateIso: string;
+  dayNumber: number;
+  weekdayShort: string;
+  isToday: boolean;
+  status: PlanDayPaymentStatus;
+}
+
+export interface PlanMonthStripItem {
+  monthKey: string;
+  label: string;
+  dateIso: string;
+  isCurrentMonth: boolean;
+  status: PlanDayPaymentStatus;
+}
+
+const WEEKDAY_SINGLE = ['S', 'M', 'T', 'W', 'T', 'F', 'S'] as const;
+
+export function getHoldingPaidDateSet(holding: Holding): Set<string> {
+  const set = new Set<string>(holding.paidDates ?? []);
+  if (holding.lastContributionDate) {
+    set.add(holding.lastContributionDate);
+  }
+  return set;
+}
+
+export function getHoldingDateStatus(
+  holding: Holding,
+  dateIso: string
+): PlanDayPaymentStatus {
+  if (getHoldingPaidDateSet(holding).has(dateIso)) {
+    return 'paid';
+  }
+  if ((holding.skippedDates ?? []).includes(dateIso)) {
+    return 'not_paid';
+  }
+  return 'pending';
+}
+
+export function getHoldingPeriodStatus(
+  holding: Holding,
+  todayIso: string
+): PlanDayPaymentStatus {
+  if (holding.cadence === 'daily') {
+    return getHoldingDateStatus(holding, todayIso);
+  }
+  const monthKey = todayIso.slice(0, 7);
+  const paidSet = getHoldingPaidDateSet(holding);
+  for (const d of paidSet) {
+    if (d.startsWith(monthKey)) return 'paid';
+  }
+  for (const d of holding.skippedDates ?? []) {
+    if (d.startsWith(monthKey)) return 'not_paid';
+  }
+  return 'pending';
+}
+
+export function getHoldingRecentDayStrip(
+  holding: Holding,
+  days = 7,
+  todayIso?: string
+): PlanDayStripItem[] {
+  const anchorIso =
+    todayIso && isValidIsoDate(todayIso)
+      ? todayIso
+      : formatUtcDateIso(new Date());
+  const [yStr = '2026', mStr = '01', dStr = '01'] = anchorIso.split('-');
+  const anchor = new Date(
+    Date.UTC(Number(yStr) || 2026, (Number(mStr) || 1) - 1, Number(dStr) || 1)
+  );
+
+  const items: PlanDayStripItem[] = [];
+  for (let offset = days - 1; offset >= 0; offset--) {
+    const dt = new Date(anchor);
+    dt.setUTCDate(anchor.getUTCDate() - offset);
+    const dateIso = formatUtcDateIso(dt);
+    items.push({
+      dateIso,
+      dayNumber: dt.getUTCDate(),
+      weekdayShort: WEEKDAY_SINGLE[dt.getUTCDay()] ?? 'D',
+      isToday: offset === 0,
+      status: getHoldingDateStatus(holding, dateIso),
+    });
+  }
+  return items;
+}
+
+export function getHoldingRecentMonthStrip(
+  holding: Holding,
+  months = 4,
+  todayIso?: string
+): PlanMonthStripItem[] {
+  const anchorIso =
+    todayIso && isValidIsoDate(todayIso)
+      ? todayIso
+      : formatUtcDateIso(new Date());
+  const currentMonthKey = anchorIso.slice(0, 7);
+  const paidSet = getHoldingPaidDateSet(holding);
+  const skipped = holding.skippedDates ?? [];
+  const dueDay = Math.max(1, Math.min(28, holding.sipDayOfMonth ?? 1));
+
+  const items: PlanMonthStripItem[] = [];
+  for (let offset = months - 1; offset >= 0; offset--) {
+    const monthKey = shiftMonthKey(currentMonthKey, -offset);
+    const mNum = Number.parseInt(monthKey.split('-')[1] ?? '1', 10) || 1;
+    const label = MONTH_SHORT_NAMES[Math.max(0, Math.min(11, mNum - 1))] ?? monthKey;
+    const defaultDateIso =
+      offset === 0
+        ? anchorIso
+        : `${monthKey}-${String(dueDay).padStart(2, '0')}`;
+
+    let status: PlanDayPaymentStatus = 'pending';
+    for (const d of paidSet) {
+      if (d.startsWith(monthKey)) {
+        status = 'paid';
+        break;
+      }
+    }
+    if (status === 'pending' && skipped.some((d) => d.startsWith(monthKey))) {
+      status = 'not_paid';
+    }
+
+    items.push({
+      monthKey,
+      label,
+      dateIso: defaultDateIso,
+      isCurrentMonth: offset === 0,
+      status,
+    });
+  }
+  return items;
+}
+

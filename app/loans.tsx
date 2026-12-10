@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
-import { CreditCard, Plus, Sparkles } from 'lucide-react-native';
+import { Check, CreditCard, Plus, Sparkles, X } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -24,10 +24,16 @@ import {
   getLoanDueStatus,
   getLoanPayoffSummary,
   isCreditCardLoan,
+  isLoanMonthSkipped,
   LoanStatusKind,
   simulateLoanPrepayment,
 } from '@/lib/calculations';
-import { formatCurrency, formatDisplayDate } from '@/lib/formatters';
+import {
+  formatCurrency,
+  formatDisplayDate,
+  toISODateString,
+  toMonthKey,
+} from '@/lib/formatters';
 import { LoanPaymentUndoPayload, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import { Loan, LoanType } from '@/types';
@@ -50,12 +56,16 @@ export default function LoansScreen() {
   const incomes = useFinanceStore((s) => s.incomes);
   const loans = useFinanceStore((s) => s.loans);
   const markLoanEmiPaid = useFinanceStore((s) => s.markLoanEmiPaid);
+  const markLoanNotPaid = useFinanceStore((s) => s.markLoanNotPaid);
   const undoLoanPayment = useFinanceStore((s) => s.undoLoanPayment);
 
   const [tab, setTab] = useState<LoansTab>('loans');
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [addDefaultType, setAddDefaultType] = useState<LoanType>('home');
   const [repayCardLoan, setRepayCardLoan] = useState<Loan | null>(null);
+  const [selectedCalendarDay, setSelectedCalendarDay] = useState<number | null>(
+    () => new Date().getDate()
+  );
   const [extraMonthlyRupees, setExtraMonthlyRupees] = useState(2000);
   const [selectedPrepayLoanId, setSelectedPrepayLoanId] = useState<
     string | null
@@ -67,6 +77,7 @@ export default function LoansScreen() {
   const [toast, setToast] = useState<string | null>(null);
 
   const now = useMemo(() => new Date(), []);
+  const currentMonthKey = toMonthKey(toISODateString(now));
 
   const stableIncomePaise = useMemo(() => {
     const stableMonth = incomes
@@ -127,14 +138,14 @@ export default function LoansScreen() {
     );
   }, [selectedPrepayLoan, extraMonthlyRupees, now]);
 
-  // Calendar grid for current month
+  // Calendar grid for current month (shows all loans/cards including settled ones)
   const calendarDays = useMemo(() => {
     const year = now.getFullYear();
     const month0 = now.getMonth();
     const totalDays = new Date(year, month0 + 1, 0).getDate();
     const dueByDay = new Map<number, typeof loans>();
 
-    for (const loan of activeLoans) {
+    for (const loan of loans) {
       if (
         loan.cadence === 'yearly' &&
         loan.dueMonth &&
@@ -150,21 +161,35 @@ export default function LoansScreen() {
 
     return Array.from({ length: totalDays }, (_, idx) => {
       const day = idx + 1;
+      const dueLoans = dueByDay.get(day) ?? [];
+      const allPaid =
+        dueLoans.length > 0 &&
+        dueLoans.every(
+          (l) => l.lastPaidMonth === currentMonthKey || l.outstandingPaise <= 0
+        );
       return {
         day,
         isToday: day === now.getDate(),
-        dueLoans: dueByDay.get(day) ?? [],
+        dueLoans,
+        allPaid,
       };
     });
-  }, [activeLoans, now]);
+  }, [loans, now, currentMonthKey]);
 
   const handleQuickMarkPaid = async (loanId: string, loanName: string) => {
     const undo = await markLoanEmiPaid({ loanId });
     if (undo) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setUndoPayload(undo);
-      setToast(`Marked ${loanName} EMI paid`);
+      setToast(`Marked ${loanName} Paid`);
     }
+  };
+
+  const handleMarkNotPaid = async (loanId: string, loanName: string) => {
+    await markLoanNotPaid({ loanId, monthKey: currentMonthKey });
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+    setUndoPayload(null);
+    setToast(`Marked ${loanName} Not Paid`);
   };
 
   const dtiColor =
@@ -312,6 +337,9 @@ export default function LoansScreen() {
                 const isCard = isCreditCardLoan(loan);
                 const cardSummary = isCard ? getCreditCardSummary(loan) : null;
                 const due = getLoanDueStatus(loan, now);
+                const isSkipped = isLoanMonthSkipped(loan, currentMonthKey);
+                const isPaidThisMonth =
+                  due.status === 'paid' || loan.outstandingPaise <= 0;
                 const payoff = getLoanPayoffSummary(loan, now);
                 const paidRatio = isCard && cardSummary
                   ? cardSummary.limitPaise > 0
@@ -320,16 +348,18 @@ export default function LoansScreen() {
                   : loan.tenureMonths > 0
                     ? Math.min(1, loan.emisPaid / loan.tenureMonths)
                     : 0;
-                const statusColor =
-                  due.status === 'overdue'
+                const statusColor = isSkipped
+                  ? colors.danger
+                  : due.status === 'overdue'
                     ? colors.danger
                     : due.status === 'due_today'
                     ? colors.warning
                     : due.status === 'paid'
                     ? colors.success
                     : colors.emis;
-                const statusBg =
-                  due.status === 'overdue'
+                const statusBg = isSkipped
+                  ? colors.dangerSoft
+                  : due.status === 'overdue'
                     ? colors.dangerSoft
                     : due.status === 'due_today'
                     ? colors.warningSoft
@@ -391,11 +421,13 @@ export default function LoansScreen() {
                                 { color: statusColor },
                               ]}
                             >
-                              {due.status === 'overdue'
-                                ? `Overdue ${due.daysOverdue}d`
-                                : isCard && loan.outstandingPaise <= 0
-                                  ? 'Cleared'
-                                  : STATUS_LABEL[due.status]}
+                              {isSkipped
+                                ? 'Not Paid'
+                                : due.status === 'overdue'
+                                  ? `Overdue ${due.daysOverdue}d`
+                                  : isCard && loan.outstandingPaise <= 0
+                                    ? 'Cleared'
+                                    : STATUS_LABEL[due.status]}
                             </Text>
                           </View>
                         </View>
@@ -412,10 +444,8 @@ export default function LoansScreen() {
                                 ? ` • Limit ${formatCurrency(cardSummary.limitPaise)}`
                                 : ''}
                             </Text>
-                            <View
-                              style={[styles.loanBottomRow, { marginTop: spacing.sm }]}
-                            >
-                              <View style={{ flex: 1 }}>
+                            <View style={{ marginTop: spacing.sm, gap: 8 }}>
+                              <View>
                                 <Text
                                   style={[
                                     typography.caption,
@@ -439,18 +469,88 @@ export default function LoansScreen() {
                                     : ` • Due Day ${loan.dueDay}`}
                                 </Text>
                               </View>
-                              <Button
-                                label={loan.outstandingPaise > 0 ? 'Repay' : 'Details'}
-                                variant="secondary"
-                                onPress={() =>
-                                  loan.outstandingPaise > 0
-                                    ? setRepayCardLoan(loan)
-                                    : router.push({
-                                        pathname: '/loan/[id]',
-                                        params: { id: loan.id },
-                                      })
-                                }
-                              />
+                              <View style={styles.loanToggleRow}>
+                                <Pressable
+                                  onPress={() =>
+                                    loan.outstandingPaise > 0
+                                      ? setRepayCardLoan(loan)
+                                      : router.push({
+                                          pathname: '/loan/[id]',
+                                          params: { id: loan.id },
+                                        })
+                                  }
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Mark ${loan.name} paid`}
+                                  style={[
+                                    styles.loanTogglePill,
+                                    {
+                                      backgroundColor: isPaidThisMonth
+                                        ? colors.successSoft
+                                        : colors.surfaceElevated,
+                                      borderColor: isPaidThisMonth
+                                        ? colors.success
+                                        : colors.border,
+                                    },
+                                  ]}
+                                >
+                                  <Check
+                                    size={13}
+                                    color={
+                                      isPaidThisMonth ? colors.success : colors.muted
+                                    }
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.loanToggleText,
+                                      {
+                                        color: isPaidThisMonth
+                                          ? colors.success
+                                          : colors.text,
+                                      },
+                                    ]}
+                                  >
+                                    {loan.outstandingPaise > 0 ? 'Repay / Paid' : 'Paid'}
+                                  </Text>
+                                </Pressable>
+
+                                <Pressable
+                                  onPress={() =>
+                                    void handleMarkNotPaid(loan.id, loan.name)
+                                  }
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Mark ${loan.name} not paid`}
+                                  style={[
+                                    styles.loanTogglePill,
+                                    {
+                                      backgroundColor: isSkipped
+                                        ? colors.dangerSoft
+                                        : colors.surfaceElevated,
+                                      borderColor: isSkipped
+                                        ? colors.danger
+                                        : colors.border,
+                                    },
+                                  ]}
+                                >
+                                  <X
+                                    size={13}
+                                    color={
+                                      isSkipped ? colors.danger : colors.muted
+                                    }
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.loanToggleText,
+                                      {
+                                        color: isSkipped
+                                          ? colors.danger
+                                          : colors.text,
+                                      },
+                                    ]}
+                                  >
+                                    Not Paid
+                                  </Text>
+                                </Pressable>
+                              </View>
                             </View>
                           </>
                         ) : (
@@ -464,9 +564,7 @@ export default function LoansScreen() {
                               {loan.lender} • {loan.annualInterestRate}% p.a. • Ends{' '}
                               {formatDisplayDate(payoff.endDateIso)}
                             </Text>
-                            <View
-                              style={[styles.loanBottomRow, { marginTop: spacing.sm }]}
-                            >
+                            <View style={{ marginTop: spacing.sm, gap: 8 }}>
                               <View>
                                 <Text
                                   style={[
@@ -475,7 +573,9 @@ export default function LoansScreen() {
                                   ]}
                                 >
                                   EMI {formatCurrency(loan.emiPaise)} •{' '}
-                                  {due.status === 'paid'
+                                  {isSkipped
+                                    ? 'Marked Not Paid this month'
+                                    : due.status === 'paid'
                                     ? `Next ${formatDisplayDate(due.dueDateIso)}`
                                     : due.status === 'due_today'
                                     ? 'Due today'
@@ -492,15 +592,85 @@ export default function LoansScreen() {
                                   Outstanding: {formatCurrency(loan.outstandingPaise)}
                                 </Text>
                               </View>
-                              {due.status !== 'paid' && loan.outstandingPaise > 0 ? (
-                                <Button
-                                  label="Mark paid"
-                                  variant="secondary"
+                              <View style={styles.loanToggleRow}>
+                                <Pressable
+                                  onPress={() => {
+                                    if (!isPaidThisMonth && loan.outstandingPaise > 0) {
+                                      void handleQuickMarkPaid(loan.id, loan.name);
+                                    }
+                                  }}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Mark ${loan.name} paid`}
+                                  style={[
+                                    styles.loanTogglePill,
+                                    {
+                                      backgroundColor: isPaidThisMonth
+                                        ? colors.successSoft
+                                        : colors.surfaceElevated,
+                                      borderColor: isPaidThisMonth
+                                        ? colors.success
+                                        : colors.border,
+                                    },
+                                  ]}
+                                >
+                                  <Check
+                                    size={13}
+                                    color={
+                                      isPaidThisMonth ? colors.success : colors.muted
+                                    }
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.loanToggleText,
+                                      {
+                                        color: isPaidThisMonth
+                                          ? colors.success
+                                          : colors.text,
+                                      },
+                                    ]}
+                                  >
+                                    Paid
+                                  </Text>
+                                </Pressable>
+
+                                <Pressable
                                   onPress={() =>
-                                    void handleQuickMarkPaid(loan.id, loan.name)
+                                    void handleMarkNotPaid(loan.id, loan.name)
                                   }
-                                />
-                              ) : null}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Mark ${loan.name} not paid`}
+                                  style={[
+                                    styles.loanTogglePill,
+                                    {
+                                      backgroundColor: isSkipped
+                                        ? colors.dangerSoft
+                                        : colors.surfaceElevated,
+                                      borderColor: isSkipped
+                                        ? colors.danger
+                                        : colors.border,
+                                    },
+                                  ]}
+                                >
+                                  <X
+                                    size={13}
+                                    color={
+                                      isSkipped ? colors.danger : colors.muted
+                                    }
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.loanToggleText,
+                                      {
+                                        color: isSkipped
+                                          ? colors.danger
+                                          : colors.text,
+                                      },
+                                    ]}
+                                  >
+                                    Not Paid
+                                  </Text>
+                                </Pressable>
+                              </View>
                             </View>
                           </>
                         )}
@@ -566,25 +736,42 @@ export default function LoansScreen() {
                 month: 'long',
                 year: 'numeric',
               })}{' '}
-              EMI Due Dates
+              Due Dates (Paid / Not Paid)
+            </Text>
+            <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
+              Tap any day to see or mark EMIs and Credit Cards Paid or Not Paid
             </Text>
             <View style={[styles.calendarGrid, { marginTop: spacing.md }]}>
               {calendarDays.map((cell) => {
                 const hasDue = cell.dueLoans.length > 0;
+                const isSelected = selectedCalendarDay === cell.day;
+                const cellBg = hasDue
+                  ? cell.allPaid
+                    ? colors.successSoft
+                    : colors.dangerSoft
+                  : cell.isToday
+                    ? colors.primarySoft
+                    : colors.surfaceElevated;
+                const cellTextColor = hasDue
+                  ? cell.allPaid
+                    ? colors.success
+                    : colors.danger
+                  : colors.text;
                 return (
-                  <View
+                  <Pressable
                     key={cell.day}
+                    onPress={() => setSelectedCalendarDay(cell.day)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Day ${cell.day}`}
                     style={[
                       styles.dayCell,
                       {
                         borderRadius: radii.sm,
-                        backgroundColor: hasDue
-                          ? colors.emisSoft
-                          : cell.isToday
-                          ? colors.primarySoft
-                          : colors.surfaceElevated,
-                        borderWidth: cell.isToday ? 1.5 : 0,
-                        borderColor: colors.primary,
+                        backgroundColor: cellBg,
+                        borderWidth: isSelected ? 1.5 : cell.isToday ? 1 : 0,
+                        borderColor: isSelected
+                          ? colors.text
+                          : colors.primary,
                       },
                     ]}
                   >
@@ -592,9 +779,7 @@ export default function LoansScreen() {
                       style={[
                         typography.caption,
                         tabularNums,
-                        {
-                          color: hasDue ? colors.emis : colors.text,
-                        },
+                        { color: cellTextColor },
                       ]}
                     >
                       {cell.day}
@@ -603,14 +788,145 @@ export default function LoansScreen() {
                       <View
                         style={[
                           styles.dueDot,
-                          { backgroundColor: colors.emis },
+                          {
+                            backgroundColor: cell.allPaid
+                              ? colors.success
+                              : colors.danger,
+                          },
                         ]}
                       />
                     ) : null}
-                  </View>
+                  </Pressable>
                 );
               })}
             </View>
+
+            {selectedCalendarDay !== null ? (
+              <View
+                style={{
+                  marginTop: spacing.md,
+                  paddingTop: spacing.md,
+                  borderTopWidth: 1,
+                  borderTopColor: colors.border,
+                  gap: spacing.sm,
+                }}
+              >
+                <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                  Day {selectedCalendarDay}{' '}
+                  {now.toLocaleDateString('en-IN', { month: 'long' })} Schedule
+                </Text>
+                {(
+                  calendarDays.find((c) => c.day === selectedCalendarDay)
+                    ?.dueLoans ?? []
+                ).length > 0 ? (
+                  (
+                    calendarDays.find((c) => c.day === selectedCalendarDay)
+                      ?.dueLoans ?? []
+                  ).map((dl) => {
+                    const paid =
+                      dl.lastPaidMonth === currentMonthKey ||
+                      dl.outstandingPaise <= 0;
+                    return (
+                      <View
+                        key={dl.id}
+                        style={[
+                          styles.calendarDueItem,
+                          {
+                            backgroundColor: colors.surfaceElevated,
+                            borderRadius: radii.chip,
+                          },
+                        ]}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text
+                            style={[
+                              typography.bodySemibold,
+                              { color: colors.text },
+                            ]}
+                          >
+                            {dl.name}
+                          </Text>
+                          <Text
+                            style={[typography.caption, { color: colors.muted }]}
+                          >
+                            {paid ? 'Paid' : 'Not Paid'} •{' '}
+                            {formatCurrency(
+                              isCreditCardLoan(dl)
+                                ? dl.outstandingPaise || dl.emiPaise
+                                : dl.emiPaise
+                            )}
+                          </Text>
+                        </View>
+                        <View style={styles.loanToggleRow}>
+                          <Pressable
+                            onPress={() =>
+                              isCreditCardLoan(dl)
+                                ? setRepayCardLoan(dl)
+                                : void handleQuickMarkPaid(dl.id, dl.name)
+                            }
+                            style={[
+                              styles.loanTogglePill,
+                              {
+                                backgroundColor: paid
+                                  ? colors.successSoft
+                                  : colors.card,
+                                borderColor: paid
+                                  ? colors.success
+                                  : colors.border,
+                              },
+                            ]}
+                          >
+                            <Check
+                              size={12}
+                              color={paid ? colors.success : colors.muted}
+                            />
+                            <Text
+                              style={[
+                                styles.loanToggleText,
+                                { color: paid ? colors.success : colors.text },
+                              ]}
+                            >
+                              Paid
+                            </Text>
+                          </Pressable>
+                          <Pressable
+                            onPress={() => void handleMarkNotPaid(dl.id, dl.name)}
+                            style={[
+                              styles.loanTogglePill,
+                              {
+                                backgroundColor: !paid
+                                  ? colors.dangerSoft
+                                  : colors.card,
+                                borderColor: !paid
+                                  ? colors.danger
+                                  : colors.border,
+                              },
+                            ]}
+                          >
+                            <X
+                              size={12}
+                              color={!paid ? colors.danger : colors.muted}
+                            />
+                            <Text
+                              style={[
+                                styles.loanToggleText,
+                                { color: !paid ? colors.danger : colors.text },
+                              ]}
+                            >
+                              Not Paid
+                            </Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    );
+                  })
+                ) : (
+                  <Text style={[typography.caption, { color: colors.muted }]}>
+                    No loan or credit card due on Day {selectedCalendarDay}.
+                  </Text>
+                )}
+              </View>
+            ) : null}
           </Card>
         ) : null}
 
@@ -881,6 +1197,30 @@ const styles = StyleSheet.create({
   addActionRow: {
     flexDirection: 'row',
     gap: 10,
+  },
+  loanToggleRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  loanTogglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  loanToggleText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  calendarDueItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 10,
+    gap: 8,
   },
 });
 

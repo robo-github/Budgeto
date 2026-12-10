@@ -253,6 +253,8 @@ export interface Loan {
   prepaymentChargePercent?: number;
   /** Last YYYY-MM paid */
   lastPaidMonth?: string;
+  /** Months explicitly marked as Not Paid / Skipped (YYYY-MM) */
+  skippedMonths?: string[];
   /** Credit card total limit in paise (when type === 'credit_card') */
   creditLimitPaise?: number;
   /** Cumulative amount repaid in paise */
@@ -314,6 +316,10 @@ export interface Holding {
   sipDayOfMonth?: number;
   /** ISO-8601 date string (YYYY-MM-DD) of last logged installment */
   lastContributionDate?: string;
+  /** Dates (YYYY-MM-DD) explicitly marked as Paid */
+  paidDates?: string[];
+  /** Dates (YYYY-MM-DD) explicitly marked as Not Paid / Skipped */
+  skippedDates?: string[];
   notes?: string;
   updatedAt: string;
 }

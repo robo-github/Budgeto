@@ -7,6 +7,7 @@ import {
   getCreditCardSummary,
   getLoanDueStatus,
   isCreditCardLoan,
+  isLoanMonthSkipped,
   simulateLoanPrepayment,
 } from '@/lib/calculations/loans';
 import { Loan } from '@/types';
@@ -221,6 +222,16 @@ describe('Loan EMI, amortization, due dates, DTI, and debt payoff strategies', (
       lastPaidAmountPaise: 1_000_000,
       lastPaidDate: '2026-12-08',
     });
+
+    expect(
+      isLoanMonthSkipped({ ...card, skippedMonths: ['2026-12'] }, '2026-12')
+    ).toBe(true);
+    expect(
+      isLoanMonthSkipped(
+        { ...card, skippedMonths: ['2026-12'], lastPaidMonth: '2026-12' },
+        '2026-12'
+      )
+    ).toBe(false);
   });
 });
 
