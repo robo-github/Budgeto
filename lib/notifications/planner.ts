@@ -85,6 +85,13 @@ export function buildScheduledReminderPlan(params: {
         if (loan.cadence === 'yearly' && loan.dueMonth) {
           continue;
         }
+        const isCard = loan.type === 'credit_card';
+        const kindLabel = isCard ? 'Credit card' : 'EMI';
+        const amountPaise = isCard
+          ? loan.emiPaise > 0
+            ? Math.min(loan.outstandingPaise, loan.emiPaise)
+            : loan.outstandingPaise
+          : loan.emiPaise;
         const clampedDay = getClampedDayInMonth(y, m, loan.dueDay);
 
         const threeDaysBefore = new Date(y, m, clampedDay - 3, 9, 30, 0);
@@ -95,8 +102,10 @@ export function buildScheduledReminderPlan(params: {
           pushUnique({
             id: `loan-pre3-${loan.id}-${y}-${m}`,
             triggerDate: threeDaysBefore,
-            title: `EMI due in 3 days: ${loan.name}`,
-            body: `${formatCurrency(loan.emiPaise)} due in 3 days. Keep your EMI bucket ready.`,
+            title: `${kindLabel} due in 3 days: ${loan.name}`,
+            body: `${formatCurrency(amountPaise)} due in 3 days. Keep your ${
+              isCard ? 'repayment' : 'EMI bucket'
+            } ready.`,
             route: `/loan/${loan.id}`,
           });
         }
@@ -109,8 +118,10 @@ export function buildScheduledReminderPlan(params: {
           pushUnique({
             id: `loan-pre1-${loan.id}-${y}-${m}`,
             triggerDate: oneDayBefore,
-            title: `EMI due tomorrow: ${loan.name}`,
-            body: `${formatCurrency(loan.emiPaise)} due tomorrow. Keep your EMI bucket funded.`,
+            title: `${kindLabel} due tomorrow: ${loan.name}`,
+            body: `${formatCurrency(amountPaise)} due tomorrow. Keep your ${
+              isCard ? 'card repayment' : 'EMI bucket'
+            } funded.`,
             route: `/loan/${loan.id}`,
           });
         }
@@ -123,8 +134,10 @@ export function buildScheduledReminderPlan(params: {
           pushUnique({
             id: `loan-due-${loan.id}-${y}-${m}`,
             triggerDate: dueDayMorning,
-            title: `EMI due today: ${loan.name}`,
-            body: `Mark ${formatCurrency(loan.emiPaise)} paid in 1 tap once debited.`,
+            title: `${kindLabel} due today: ${loan.name}`,
+            body: `Record ${formatCurrency(amountPaise)} ${
+              isCard ? 'repayment' : 'paid'
+            } once settled.`,
             route: `/loan/${loan.id}`,
           });
         }

@@ -57,6 +57,52 @@ export interface PrepaymentSimulation {
   newDebtFreeDate: string;
 }
 
+export interface CreditCardSummary {
+  limitPaise: number;
+  usedPaise: number;
+  availablePaise: number;
+  utilizationPercent: number;
+  totalRepaidPaise: number;
+  repaidPercent: number;
+  lastPaidAmountPaise: number;
+  lastPaidDate?: string;
+}
+
+export function isCreditCardLoan(loan: Pick<Loan, 'type'>): boolean {
+  return loan.type === 'credit_card';
+}
+
+export function getCreditCardSummary(loan: Loan): CreditCardSummary {
+  const limitPaise = Math.max(0, Math.round(loan.creditLimitPaise ?? 0));
+  const usedPaise = Math.max(0, Math.round(loan.outstandingPaise));
+  const availablePaise =
+    limitPaise > 0 ? Math.max(0, limitPaise - usedPaise) : 0;
+  const utilizationPercent =
+    limitPaise > 0
+      ? Math.min(100, Math.round((usedPaise / limitPaise) * 100))
+      : 0;
+  const totalRepaidPaise = Math.max(0, Math.round(loan.totalRepaidPaise ?? 0));
+  const totalCycle = totalRepaidPaise + usedPaise;
+  const repaidPercent =
+    totalCycle > 0 ? Math.min(100, Math.round((totalRepaidPaise / totalCycle) * 100)) : 100;
+  const lastPaidAmountPaise = Math.max(
+    0,
+    Math.round(loan.lastPaidAmountPaise ?? loan.repaymentHistory?.[0]?.amountPaise ?? 0)
+  );
+  const lastPaidDate = loan.lastPaidDate ?? loan.repaymentHistory?.[0]?.date;
+
+  return {
+    limitPaise,
+    usedPaise,
+    availablePaise,
+    utilizationPercent,
+    totalRepaidPaise,
+    repaidPercent,
+    lastPaidAmountPaise,
+    lastPaidDate,
+  };
+}
+
 /**
  * Standard reducing-balance EMI formula (supports 0% interest-free EMIs).
  */
@@ -208,7 +254,9 @@ export function getLoanPayoffSummary(
     };
   }
 
-  const remainingTenure = Math.max(1, loan.tenureMonths - loan.emisPaid);
+  const remainingTenure = isCreditCardLoan(loan)
+    ? Math.max(1, Math.ceil(loan.outstandingPaise / Math.max(1, loan.emiPaise || loan.outstandingPaise)))
+    : Math.max(1, loan.tenureMonths - loan.emisPaid);
   const schedule = generateAmortizationSchedule({
     principalPaise: loan.outstandingPaise,
     annualInterestRate: loan.annualInterestRate,

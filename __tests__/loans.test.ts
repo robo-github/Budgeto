@@ -4,7 +4,9 @@ import {
   calculateOutstandingAfterPayments,
   comparePayoffStrategies,
   generateAmortizationSchedule,
+  getCreditCardSummary,
   getLoanDueStatus,
+  isCreditCardLoan,
   simulateLoanPrepayment,
 } from '@/lib/calculations/loans';
 import { Loan } from '@/types';
@@ -176,6 +178,49 @@ describe('Loan EMI, amortization, due dates, DTI, and debt payoff strategies', (
     );
     expect(paidStatus.status).toBe('paid');
     expect(paidStatus.dueDateIso).toBe('2027-03-15');
+  });
+
+  test('summarizes credit card limit, allocated/used balance, available credit, repaid total, and repay date', () => {
+    const card: Loan = {
+      id: 'cc-hdfc',
+      name: 'HDFC Millennia',
+      lender: 'HDFC',
+      type: 'credit_card',
+      cadence: 'monthly',
+      principalPaise: 10_000_000, // ₹1,00,000
+      creditLimitPaise: 10_000_000,
+      annualInterestRate: 0,
+      tenureMonths: 1,
+      emiPaise: 500_000, // ₹5,000 min/planned
+      dueDay: 15,
+      startDate: '2026-11-01',
+      emisPaid: 1,
+      outstandingPaise: 2_500_000, // ₹25,000 used now
+      totalRepaidPaise: 1_500_000, // ₹15,000 repaid so far
+      lastPaidAmountPaise: 1_000_000, // ₹10,000 last repay
+      lastPaidDate: '2026-12-08',
+      repaymentHistory: [
+        {
+          id: 'rep-1',
+          amountPaise: 1_000_000,
+          date: '2026-12-08',
+          mode: 'custom',
+          note: 'UPI bill pay',
+        },
+      ],
+    };
+
+    expect(isCreditCardLoan(card)).toBe(true);
+    expect(getCreditCardSummary(card)).toEqual({
+      limitPaise: 10_000_000,
+      usedPaise: 2_500_000,
+      availablePaise: 7_500_000,
+      utilizationPercent: 25,
+      totalRepaidPaise: 1_500_000,
+      repaidPercent: 38, // 15L repaid out of 40L cycle
+      lastPaidAmountPaise: 1_000_000,
+      lastPaidDate: '2026-12-08',
+    });
   });
 });
 

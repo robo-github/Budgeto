@@ -37,6 +37,7 @@ import {
   IncomeStreamType,
   IncomeType,
   Loan,
+  LoanRepaymentEntry,
   RecurringExpense,
   SplitRatio,
   SplitSnapshot,
@@ -177,7 +178,14 @@ interface FinanceStoreState {
     extraPrepaymentPaise?: number;
     lateFeePaise?: number;
     isPartial?: boolean;
+    paidDate?: string;
+    repaymentMode?: 'full' | 'minimum' | 'custom' | 'emi';
+    note?: string;
   }) => Promise<LoanPaymentUndoPayload | null>;
+  addCreditCardSpend: (input: {
+    loanId: string;
+    amountPaise: number;
+  }) => Promise<Loan | null>;
   undoLoanPayment: (undo: LoanPaymentUndoPayload) => Promise<void>;
 
   upsertGoal: (goal: Goal) => Promise<Goal>;
@@ -1061,59 +1069,119 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     extraPrepaymentPaise = 0,
     lateFeePaise = 0,
     isPartial = false,
+    paidDate,
+    repaymentMode,
+    note,
   }) => {
     const existing = get().loans.find((l) => l.id === loanId);
     if (!existing) return null;
 
-    const today = toISODateString(new Date());
-    const monthKey = toMonthKey(today);
+    const effectiveDate =
+      paidDate && /^\d{4}-\d{2}-\d{2}$/.test(paidDate.trim())
+        ? paidDate.trim()
+        : toISODateString(new Date());
+    const monthKey = toMonthKey(effectiveDate);
+    const isCard = existing.type === 'credit_card';
+    const defaultScheduledAmount = isCard
+      ? existing.emiPaise > 0
+        ? Math.min(existing.outstandingPaise, existing.emiPaise)
+        : existing.outstandingPaise
+      : existing.emiPaise;
     const emiPaidAmount =
-      paidPaise !== undefined ? Math.max(0, paidPaise) : existing.emiPaise;
-    const totalOutflow =
-      emiPaidAmount +
-      Math.max(0, extraPrepaymentPaise) +
-      Math.max(0, lateFeePaise);
+      paidPaise !== undefined ? Math.max(0, paidPaise) : defaultScheduledAmount;
+    const cleanExtra = Math.max(0, extraPrepaymentPaise);
+    const cleanLateFee = Math.max(0, lateFeePaise);
+    const totalOutflow = emiPaidAmount + cleanExtra + cleanLateFee;
 
     if (totalOutflow <= 0) return null;
 
     const monthlyInterest =
-      existing.annualInterestRate > 0
+      !isCard && existing.annualInterestRate > 0
         ? Math.round(
             (existing.outstandingPaise * existing.annualInterestRate) / 12 / 100
           )
         : 0;
-    const principalFromEmi = isPartial
-      ? emiPaidAmount
-      : Math.max(0, emiPaidAmount - monthlyInterest);
-    const totalPrincipalReduction =
-      principalFromEmi + Math.max(0, extraPrepaymentPaise);
+    const principalFromEmi =
+      isCard || isPartial
+        ? emiPaidAmount
+        : Math.max(0, emiPaidAmount - monthlyInterest);
+    const totalPrincipalReduction = principalFromEmi + cleanExtra;
     const nextOutstanding = Math.max(
       0,
       existing.outstandingPaise - totalPrincipalReduction
     );
 
-    const updatedLoan: Loan = {
-      ...existing,
-      outstandingPaise: nextOutstanding,
-      emisPaid: isPartial ? existing.emisPaid : existing.emisPaid + 1,
-      lastPaidMonth: isPartial ? existing.lastPaidMonth : monthKey,
-    };
+    const repaidContribution = emiPaidAmount + cleanExtra;
+    const resolvedMode: LoanRepaymentEntry['mode'] =
+      repaymentMode ??
+      (isCard
+        ? nextOutstanding === 0
+          ? 'full'
+          : isPartial
+            ? 'custom'
+            : 'minimum'
+        : isPartial
+          ? 'custom'
+          : 'emi');
 
     const emiBucket =
       get().buckets.find((b) => b.type === 'emis')?.id ?? 'bucket-emis';
     const noteParts = [existing.name];
-    if (isPartial) noteParts.push('Partial EMI');
-    else if (extraPrepaymentPaise > 0) noteParts.push('EMI + Prepayment');
-    else noteParts.push('EMI payment');
-    if (lateFeePaise > 0) noteParts.push('incl. late fee');
+    if (isCard) {
+      noteParts.push(
+        resolvedMode === 'full'
+          ? 'Credit Card Full Repay'
+          : resolvedMode === 'minimum'
+            ? 'Credit Card Min Repay'
+            : 'Credit Card Repay'
+      );
+    } else if (isPartial) {
+      noteParts.push('Partial EMI');
+    } else if (cleanExtra > 0) {
+      noteParts.push('EMI + Prepayment');
+    } else {
+      noteParts.push('EMI payment');
+    }
+    if (cleanLateFee > 0) noteParts.push('incl. late fee');
+    if (note?.trim()) noteParts.push(note.trim());
 
     const expense = await get().addExpense({
       amountPaise: totalOutflow,
       bucketId: emiBucket,
       categoryId: 'cat-emi-payment',
-      date: today,
+      date: effectiveDate,
       note: noteParts.join(' • '),
     });
+
+    const repaymentEntry: LoanRepaymentEntry = {
+      id: `repay-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      amountPaise: totalOutflow,
+      lateFeePaise: cleanLateFee > 0 ? cleanLateFee : undefined,
+      date: effectiveDate,
+      mode: resolvedMode,
+      note: note?.trim() || undefined,
+      expenseId: expense.id,
+    };
+
+    const markMonthSettled = isCard
+      ? nextOutstanding === 0 ||
+        (!isPartial && existing.emiPaise > 0 && repaidContribution >= existing.emiPaise)
+      : !isPartial;
+
+    const updatedLoan: Loan = {
+      ...existing,
+      outstandingPaise: nextOutstanding,
+      emisPaid:
+        !isCard && isPartial ? existing.emisPaid : existing.emisPaid + 1,
+      lastPaidMonth: markMonthSettled ? monthKey : existing.lastPaidMonth,
+      totalRepaidPaise: (existing.totalRepaidPaise ?? 0) + repaidContribution,
+      lastPaidAmountPaise: totalOutflow,
+      lastPaidDate: effectiveDate,
+      repaymentHistory: [repaymentEntry, ...(existing.repaymentHistory ?? [])].slice(
+        0,
+        100
+      ),
+    };
 
     const repo = await getLocalFinanceRepository();
     await repo.upsertLoan(updatedLoan);
@@ -1122,6 +1190,29 @@ export const useFinanceStore = create<FinanceStoreState>((set, get) => ({
     }));
 
     return { previousLoan: existing, expenseId: expense.id };
+  },
+
+  addCreditCardSpend: async ({ loanId, amountPaise }) => {
+    const existing = get().loans.find((l) => l.id === loanId);
+    const cleanAmount = Math.max(0, Math.round(amountPaise));
+    if (!existing || cleanAmount <= 0) return null;
+
+    const nextOutstanding = existing.outstandingPaise + cleanAmount;
+    const updatedLoan: Loan = {
+      ...existing,
+      outstandingPaise: nextOutstanding,
+      principalPaise: Math.max(existing.principalPaise, nextOutstanding),
+      // Clear lastPaidMonth if a fresh bill cycle balance is added above ₹0
+      lastPaidMonth:
+        existing.outstandingPaise === 0 ? undefined : existing.lastPaidMonth,
+    };
+
+    const repo = await getLocalFinanceRepository();
+    await repo.upsertLoan(updatedLoan);
+    set((state) => ({
+      loans: state.loans.map((l) => (l.id === loanId ? updatedLoan : l)),
+    }));
+    return updatedLoan;
   },
 
   undoLoanPayment: async ({ previousLoan, expenseId }) => {

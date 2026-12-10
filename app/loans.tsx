@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics';
 import { Stack, useRouter } from 'expo-router';
-import { Plus, Sparkles } from 'lucide-react-native';
+import { CreditCard, Plus, Sparkles } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -15,19 +15,22 @@ import {
   Slider,
   Snackbar,
 } from '@/components';
-import { AddLoanSheet } from '@/features/loans';
+import { AddLoanSheet, PayEmiSheet } from '@/features/loans';
 import {
   calculateDebtToIncome,
   comparePayoffStrategies,
   getClampedDayInMonth,
+  getCreditCardSummary,
   getLoanDueStatus,
   getLoanPayoffSummary,
+  isCreditCardLoan,
   LoanStatusKind,
   simulateLoanPrepayment,
 } from '@/lib/calculations';
 import { formatCurrency, formatDisplayDate } from '@/lib/formatters';
 import { LoanPaymentUndoPayload, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
+import { Loan, LoanType } from '@/types';
 
 type LoansTab = 'loans' | 'calendar' | 'planner';
 
@@ -51,6 +54,8 @@ export default function LoansScreen() {
 
   const [tab, setTab] = useState<LoansTab>('loans');
   const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [addDefaultType, setAddDefaultType] = useState<LoanType>('home');
+  const [repayCardLoan, setRepayCardLoan] = useState<Loan | null>(null);
   const [extraMonthlyRupees, setExtraMonthlyRupees] = useState(2000);
   const [selectedPrepayLoanId, setSelectedPrepayLoanId] = useState<
     string | null
@@ -179,12 +184,15 @@ export default function LoansScreen() {
     <>
       <Stack.Screen
         options={{
-          title: 'Loans & EMIs',
+          title: 'Loans & Credit Cards',
           headerRight: () => (
             <Pressable
-              onPress={() => setAddSheetOpen(true)}
+              onPress={() => {
+                setAddDefaultType('home');
+                setAddSheetOpen(true);
+              }}
               accessibilityRole="button"
-              accessibilityLabel="Add loan"
+              accessibilityLabel="Add loan or credit card"
               style={{
                 minWidth: minTouchTarget,
                 minHeight: minTouchTarget,
@@ -291,7 +299,7 @@ export default function LoansScreen() {
           value={tab}
           onChange={setTab}
           options={[
-            { label: 'Loans', value: 'loans' },
+            { label: 'Loans & Cards', value: 'loans' },
             { label: 'Calendar', value: 'calendar' },
             { label: 'Payoff Planner', value: 'planner' },
           ]}
@@ -301,10 +309,15 @@ export default function LoansScreen() {
           loans.length > 0 ? (
             <View style={{ gap: spacing.md }}>
               {loans.map((loan) => {
+                const isCard = isCreditCardLoan(loan);
+                const cardSummary = isCard ? getCreditCardSummary(loan) : null;
                 const due = getLoanDueStatus(loan, now);
                 const payoff = getLoanPayoffSummary(loan, now);
-                const paidRatio =
-                  loan.tenureMonths > 0
+                const paidRatio = isCard && cardSummary
+                  ? cardSummary.limitPaise > 0
+                    ? Math.min(1, cardSummary.utilizationPercent / 100)
+                    : Math.min(1, cardSummary.repaidPercent / 100)
+                  : loan.tenureMonths > 0
                     ? Math.min(1, loan.emisPaid / loan.tenureMonths)
                     : 0;
                 const statusColor =
@@ -345,7 +358,11 @@ export default function LoansScreen() {
                               { color: colors.text, fontSize: 11 },
                             ]}
                           >
-                            {loan.emisPaid}/{loan.tenureMonths}
+                            {isCard && cardSummary
+                              ? cardSummary.limitPaise > 0
+                                ? `${cardSummary.utilizationPercent}%`
+                                : `${cardSummary.repaidPercent}%`
+                              : `${loan.emisPaid}/${loan.tenureMonths}`}
                           </Text>
                         }
                       />
@@ -376,79 +393,168 @@ export default function LoansScreen() {
                             >
                               {due.status === 'overdue'
                                 ? `Overdue ${due.daysOverdue}d`
-                                : STATUS_LABEL[due.status]}
+                                : isCard && loan.outstandingPaise <= 0
+                                  ? 'Cleared'
+                                  : STATUS_LABEL[due.status]}
                             </Text>
                           </View>
                         </View>
-                        <Text
-                          style={[
-                            typography.caption,
-                            { color: colors.muted, marginTop: 2 },
-                          ]}
-                        >
-                          {loan.lender} • {loan.annualInterestRate}% p.a. • Ends{' '}
-                          {formatDisplayDate(payoff.endDateIso)}
-                        </Text>
-                        <View
-                          style={[styles.loanBottomRow, { marginTop: spacing.sm }]}
-                        >
-                          <View>
+                        {isCard && cardSummary ? (
+                          <>
                             <Text
                               style={[
                                 typography.caption,
-                                { color: colors.muted },
+                                { color: colors.muted, marginTop: 2 },
                               ]}
                             >
-                              EMI {formatCurrency(loan.emiPaise)} •{' '}
-                              {due.status === 'paid'
-                                ? `Next ${formatDisplayDate(due.dueDateIso)}`
-                                : due.status === 'due_today'
-                                ? 'Due today'
-                                : due.status === 'overdue'
-                                ? `Was due ${formatDisplayDate(due.dueDateIso)}`
-                                : `In ${due.daysLeft}d`}
+                              Credit Card • {loan.lender}
+                              {cardSummary.limitPaise > 0
+                                ? ` • Limit ${formatCurrency(cardSummary.limitPaise)}`
+                                : ''}
                             </Text>
+                            <View
+                              style={[styles.loanBottomRow, { marginTop: spacing.sm }]}
+                            >
+                              <View style={{ flex: 1 }}>
+                                <Text
+                                  style={[
+                                    typography.caption,
+                                    { color: colors.muted },
+                                  ]}
+                                >
+                                  Due: {formatCurrency(cardSummary.usedPaise)}
+                                  {cardSummary.limitPaise > 0
+                                    ? ` • Avail ${formatCurrency(cardSummary.availablePaise)}`
+                                    : ''}
+                                </Text>
+                                <Text
+                                  style={[
+                                    typography.caption,
+                                    { color: colors.muted },
+                                  ]}
+                                >
+                                  Repaid: {formatCurrency(cardSummary.totalRepaidPaise)}
+                                  {cardSummary.lastPaidDate
+                                    ? ` • Last ${formatDisplayDate(cardSummary.lastPaidDate)}`
+                                    : ` • Due Day ${loan.dueDay}`}
+                                </Text>
+                              </View>
+                              <Button
+                                label={loan.outstandingPaise > 0 ? 'Repay' : 'Details'}
+                                variant="secondary"
+                                onPress={() =>
+                                  loan.outstandingPaise > 0
+                                    ? setRepayCardLoan(loan)
+                                    : router.push({
+                                        pathname: '/loan/[id]',
+                                        params: { id: loan.id },
+                                      })
+                                }
+                              />
+                            </View>
+                          </>
+                        ) : (
+                          <>
                             <Text
                               style={[
                                 typography.caption,
-                                { color: colors.muted },
+                                { color: colors.muted, marginTop: 2 },
                               ]}
                             >
-                              Outstanding: {formatCurrency(loan.outstandingPaise)}
+                              {loan.lender} • {loan.annualInterestRate}% p.a. • Ends{' '}
+                              {formatDisplayDate(payoff.endDateIso)}
                             </Text>
-                          </View>
-                          {due.status !== 'paid' && loan.outstandingPaise > 0 ? (
-                            <Button
-                              label="Mark paid"
-                              variant="secondary"
-                              onPress={() =>
-                                void handleQuickMarkPaid(loan.id, loan.name)
-                              }
-                            />
-                          ) : null}
-                        </View>
+                            <View
+                              style={[styles.loanBottomRow, { marginTop: spacing.sm }]}
+                            >
+                              <View>
+                                <Text
+                                  style={[
+                                    typography.caption,
+                                    { color: colors.muted },
+                                  ]}
+                                >
+                                  EMI {formatCurrency(loan.emiPaise)} •{' '}
+                                  {due.status === 'paid'
+                                    ? `Next ${formatDisplayDate(due.dueDateIso)}`
+                                    : due.status === 'due_today'
+                                    ? 'Due today'
+                                    : due.status === 'overdue'
+                                    ? `Was due ${formatDisplayDate(due.dueDateIso)}`
+                                    : `In ${due.daysLeft}d`}
+                                </Text>
+                                <Text
+                                  style={[
+                                    typography.caption,
+                                    { color: colors.muted },
+                                  ]}
+                                >
+                                  Outstanding: {formatCurrency(loan.outstandingPaise)}
+                                </Text>
+                              </View>
+                              {due.status !== 'paid' && loan.outstandingPaise > 0 ? (
+                                <Button
+                                  label="Mark paid"
+                                  variant="secondary"
+                                  onPress={() =>
+                                    void handleQuickMarkPaid(loan.id, loan.name)
+                                  }
+                                />
+                              ) : null}
+                            </View>
+                          </>
+                        )}
                       </View>
                     </View>
                   </Card>
                 );
               })}
 
-              <Button
-                label="Add Another Loan / EMI"
-                variant="secondary"
-                leftIcon={<Plus size={16} color={colors.primary} />}
-                fullWidth
-                onPress={() => setAddSheetOpen(true)}
-              />
+              <View style={styles.addActionRow}>
+                <Button
+                  label="Add Credit Card"
+                  variant="secondary"
+                  leftIcon={<CreditCard size={16} color={colors.emis} />}
+                  onPress={() => {
+                    setAddDefaultType('credit_card');
+                    setAddSheetOpen(true);
+                  }}
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  label="Add Loan / EMI"
+                  variant="secondary"
+                  leftIcon={<Plus size={16} color={colors.primary} />}
+                  onPress={() => {
+                    setAddDefaultType('home');
+                    setAddSheetOpen(true);
+                  }}
+                  style={{ flex: 1 }}
+                />
+              </View>
             </View>
           ) : (
             <Card>
               <EmptyState
-                title="No loans added"
-                description="Track home, vehicle, personal, education, or 0% EMIs with smart reminders."
-                actionLabel="Add loan"
-                onAction={() => setAddSheetOpen(true)}
+                title="No loans or credit cards"
+                description="Track loans, 0% EMIs, and credit card repayments with due-date reminders."
+                actionLabel="Add Credit Card"
+                onAction={() => {
+                  setAddDefaultType('credit_card');
+                  setAddSheetOpen(true);
+                }}
               />
+              <View style={{ marginTop: spacing.sm }}>
+                <Button
+                  label="Add Loan / EMI"
+                  variant="ghost"
+                  fullWidth
+                  onPress={() => {
+                    setAddDefaultType('home');
+                    setAddSheetOpen(true);
+                  }}
+                />
+              </View>
             </Card>
           )
         ) : null}
@@ -676,7 +782,18 @@ export default function LoansScreen() {
       <AddLoanSheet
         visible={addSheetOpen}
         onClose={() => setAddSheetOpen(false)}
-        onSaved={(name) => setToast(`Saved loan: ${name}`)}
+        defaultType={addDefaultType}
+        onSaved={(name) => setToast(`Saved: ${name}`)}
+      />
+
+      <PayEmiSheet
+        visible={repayCardLoan !== null}
+        onClose={() => setRepayCardLoan(null)}
+        loan={repayCardLoan}
+        onPaid={(msg, undo) => {
+          setUndoPayload(undo);
+          setToast(msg);
+        }}
       />
 
       <Snackbar
@@ -760,6 +877,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+  },
+  addActionRow: {
+    flexDirection: 'row',
+    gap: 10,
   },
 });
 

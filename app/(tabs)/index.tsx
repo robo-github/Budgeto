@@ -793,6 +793,10 @@ export default function HomeScreen() {
                         />
                         <Pressable
                           onPress={async () => {
+                            if (loan.type === 'credit_card') {
+                              setPayingLoan(loan);
+                              return;
+                            }
                             const undo = await markLoanEmiPaid({ loanId: loan.id });
                             if (undo) {
                               void Haptics.notificationAsync(
@@ -803,7 +807,11 @@ export default function HomeScreen() {
                             }
                           }}
                           accessibilityRole="button"
-                          accessibilityLabel={`Mark ${loan.name} paid`}
+                          accessibilityLabel={
+                            loan.type === 'credit_card'
+                              ? `Repay ${loan.name}`
+                              : `Mark ${loan.name} paid`
+                          }
                           style={[
                             styles.markPaidBtn,
                             {
@@ -815,7 +823,7 @@ export default function HomeScreen() {
                           ]}
                         >
                           <Text style={[typography.caption, { color: colors.emis }]}>
-                            Mark paid
+                            {loan.type === 'credit_card' ? 'Repay' : 'Mark paid'}
                           </Text>
                         </Pressable>
                       </View>

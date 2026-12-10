@@ -222,6 +222,17 @@ export type LoanType =
 
 export type LoanCadence = 'monthly' | 'yearly';
 
+export interface LoanRepaymentEntry {
+  id: string;
+  amountPaise: number;
+  lateFeePaise?: number;
+  /** ISO-8601 repay date (YYYY-MM-DD) */
+  date: string;
+  mode?: 'full' | 'minimum' | 'custom' | 'emi';
+  note?: string;
+  expenseId?: string;
+}
+
 export interface Loan {
   id: string;
   name: string;
@@ -242,6 +253,16 @@ export interface Loan {
   prepaymentChargePercent?: number;
   /** Last YYYY-MM paid */
   lastPaidMonth?: string;
+  /** Credit card total limit in paise (when type === 'credit_card') */
+  creditLimitPaise?: number;
+  /** Cumulative amount repaid in paise */
+  totalRepaidPaise?: number;
+  /** Most recent repayment amount in paise */
+  lastPaidAmountPaise?: number;
+  /** Most recent repayment date (YYYY-MM-DD) */
+  lastPaidDate?: string;
+  /** History of recorded repayments (newest first) */
+  repaymentHistory?: LoanRepaymentEntry[];
 }
 
 export type TradeInstrument = 'stock' | 'fno' | 'crypto' | 'other';

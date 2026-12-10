@@ -9,9 +9,13 @@ import {
   Card,
   SegmentedControl,
 } from '@/components';
+import { getCreditCardSummary, isCreditCardLoan } from '@/lib/calculations';
 import {
+  formatCurrency,
+  formatDisplayDate,
   paiseToRupees,
   parseRupeeInputToPaise,
+  toISODateString,
 } from '@/lib/formatters';
 import { LoanPaymentUndoPayload, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
@@ -25,6 +29,7 @@ interface PayEmiSheetProps {
 }
 
 type PaymentMode = 'regular' | 'partial' | 'prepay';
+type CardPayMode = 'full' | 'minimum' | 'custom';
 
 export function PayEmiSheet({
   visible,
@@ -36,38 +41,85 @@ export function PayEmiSheet({
   const markLoanEmiPaid = useFinanceStore((s) => s.markLoanEmiPaid);
 
   const [mode, setMode] = useState<PaymentMode>('regular');
+  const [cardMode, setCardMode] = useState<CardPayMode>('full');
   const [partialText, setPartialText] = useState('');
   const [extraPrepayText, setExtraPrepayText] = useState('');
+  const [customCardText, setCustomCardText] = useState('');
+  const [repayDateText, setRepayDateText] = useState(() =>
+    toISODateString(new Date())
+  );
+  const [noteText, setNoteText] = useState('');
   const [lateFeeText, setLateFeeText] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible || !loan) return;
     setMode('regular');
+    setCardMode(loan.outstandingPaise > 0 ? 'full' : 'custom');
     setPartialText(String(Math.round(paiseToRupees(loan.emiPaise) / 2)));
+    setCustomCardText(
+      String(
+        Math.round(
+          paiseToRupees(
+            loan.emiPaise > 0
+              ? Math.min(loan.outstandingPaise, loan.emiPaise)
+              : loan.outstandingPaise
+          )
+        )
+      )
+    );
     setExtraPrepayText('');
+    setRepayDateText(toISODateString(new Date()));
+    setNoteText('');
     setLateFeeText('');
     setError(null);
   }, [visible, loan]);
 
   if (!loan) return null;
 
-  const basePaidPaise =
-    mode === 'partial'
+  const isCard = isCreditCardLoan(loan);
+  const cardSummary = isCard ? getCreditCardSummary(loan) : null;
+
+  const minPlannedCardPaise =
+    loan.emiPaise > 0
+      ? Math.min(
+          loan.outstandingPaise > 0 ? loan.outstandingPaise : loan.emiPaise,
+          loan.emiPaise
+        )
+      : loan.outstandingPaise;
+
+  const basePaidPaise = isCard
+    ? cardMode === 'full'
+      ? loan.outstandingPaise
+      : cardMode === 'minimum'
+        ? minPlannedCardPaise
+        : parseRupeeInputToPaise(customCardText, { allowZero: true }) ?? 0
+    : mode === 'partial'
       ? parseRupeeInputToPaise(partialText, { allowZero: true }) ?? 0
       : loan.emiPaise;
+
   const extraPrepayPaise =
-    mode === 'prepay'
+    !isCard && mode === 'prepay'
       ? parseRupeeInputToPaise(extraPrepayText, { allowZero: true }) ?? 0
       : 0;
   const lateFeePaise =
     parseRupeeInputToPaise(lateFeeText, { allowZero: true }) ?? 0;
 
   const totalOutflowPaise = basePaidPaise + extraPrepayPaise + lateFeePaise;
+  const remainingAfterRepayPaise = Math.max(
+    0,
+    loan.outstandingPaise - basePaidPaise - extraPrepayPaise
+  );
 
   const handleConfirm = async () => {
     if (totalOutflowPaise <= 0) {
       setError('Enter a positive payment amount');
+      return;
+    }
+
+    const cleanDate = repayDateText.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      setError('Enter a valid repay date in YYYY-MM-DD format');
       return;
     }
 
@@ -76,12 +128,22 @@ export function PayEmiSheet({
       paidPaise: basePaidPaise,
       extraPrepaymentPaise: extraPrepayPaise,
       lateFeePaise,
-      isPartial: mode === 'partial',
+      isPartial: isCard
+        ? cardMode === 'custom' && basePaidPaise < loan.outstandingPaise
+        : mode === 'partial',
+      paidDate: cleanDate,
+      repaymentMode: isCard ? cardMode : mode === 'partial' ? 'custom' : 'emi',
+      note: noteText.trim() || undefined,
     });
 
     if (undo) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      onPaid?.(`Recorded payment for ${loan.name}`, undo);
+      onPaid?.(
+        isCard
+          ? `Repaid ${formatCurrency(totalOutflowPaise)} on ${loan.name}`
+          : `Recorded payment for ${loan.name}`,
+        undo
+      );
       onClose();
     }
   };
@@ -90,23 +152,117 @@ export function PayEmiSheet({
     <BottomSheet
       visible={visible}
       onClose={onClose}
-      title={`Pay ${loan.name}`}
-      subtitle="Logs an expense in your EMIs bucket & updates principal"
+      title={isCard ? `Repay ${loan.name}` : `Pay ${loan.name}`}
+      subtitle={
+        isCard
+          ? 'Records your card repayment date & updates used / repaid balance'
+          : 'Logs an expense in your EMIs bucket & updates principal'
+      }
     >
-      <SegmentedControl<PaymentMode>
-        value={mode}
-        onChange={(m) => {
-          setMode(m);
-          setError(null);
-        }}
-        options={[
-          { label: 'Regular EMI', value: 'regular' },
-          { label: 'Partial', value: 'partial' },
-          { label: 'Extra Prepay', value: 'prepay' },
-        ]}
-      />
+      {isCard && cardSummary ? (
+        <Card
+          style={{
+            marginBottom: spacing.md,
+            backgroundColor: colors.surfaceElevated,
+            padding: spacing.md,
+          }}
+        >
+          <View style={styles.rowBetween}>
+            <View style={{ flex: 1 }}>
+              <Text style={[typography.caption, { color: colors.muted }]}>
+                ALLOCATED / DUE NOW
+              </Text>
+              <AmountText
+                amountPaise={cardSummary.usedPaise}
+                variant="heading"
+                color={colors.text}
+              />
+            </View>
+            <View style={{ flex: 1, alignItems: 'flex-end' }}>
+              <Text style={[typography.caption, { color: colors.muted }]}>
+                REPAID SO FAR
+              </Text>
+              <AmountText
+                amountPaise={cardSummary.totalRepaidPaise}
+                variant="heading"
+                color={colors.success}
+              />
+            </View>
+          </View>
+          {cardSummary.lastPaidDate ? (
+            <Text
+              style={[
+                typography.caption,
+                { color: colors.muted, marginTop: 6 },
+              ]}
+            >
+              Last repay: {formatCurrency(cardSummary.lastPaidAmountPaise)} on{' '}
+              {formatDisplayDate(cardSummary.lastPaidDate)}
+            </Text>
+          ) : null}
+        </Card>
+      ) : null}
 
-      {mode === 'partial' ? (
+      {isCard ? (
+        <SegmentedControl<CardPayMode>
+          value={cardMode}
+          onChange={(m) => {
+            setCardMode(m);
+            setError(null);
+          }}
+          options={[
+            { label: 'Full Due', value: 'full' },
+            { label: 'Min / Plan', value: 'minimum' },
+            { label: 'Custom', value: 'custom' },
+          ]}
+        />
+      ) : (
+        <SegmentedControl<PaymentMode>
+          value={mode}
+          onChange={(m) => {
+            setMode(m);
+            setError(null);
+          }}
+          options={[
+            { label: 'Regular EMI', value: 'regular' },
+            { label: 'Partial', value: 'partial' },
+            { label: 'Extra Prepay', value: 'prepay' },
+          ]}
+        />
+      )}
+
+      {isCard && cardMode === 'custom' ? (
+        <View style={{ marginTop: spacing.md }}>
+          <Text style={[typography.caption, { color: colors.muted }]}>
+            REPAYMENT AMOUNT (₹)
+          </Text>
+          <TextInput
+            value={customCardText}
+            onChangeText={(t) => {
+              setCustomCardText(t.replace(/[^0-9.]/g, ''));
+              setError(null);
+            }}
+            keyboardType="decimal-pad"
+            placeholder="5000"
+            placeholderTextColor={colors.muted}
+            accessibilityLabel="Credit card repayment amount"
+            style={[
+              typography.heading,
+              tabularNums,
+              styles.input,
+              {
+                color: colors.text,
+                backgroundColor: colors.surfaceElevated,
+                borderRadius: radii.chip,
+                marginTop: spacing.xs,
+                paddingHorizontal: spacing.md,
+              },
+            ]}
+          />
+        </View>
+      ) : null}
+
+      {!isCard && mode === 'partial' ? (
         <View style={{ marginTop: spacing.md }}>
           <Text style={[typography.caption, { color: colors.muted }]}>
             PARTIAL PAYMENT AMOUNT (₹)
@@ -137,7 +293,7 @@ export function PayEmiSheet({
         </View>
       ) : null}
 
-      {mode === 'prepay' ? (
+      {!isCard && mode === 'prepay' ? (
         <View style={{ marginTop: spacing.md }}>
           <Text style={[typography.caption, { color: colors.muted }]}>
             EXTRA PREPAYMENT TOWARDS PRINCIPAL (₹)
@@ -168,31 +324,87 @@ export function PayEmiSheet({
         </View>
       ) : null}
 
-      <View style={{ marginTop: spacing.md }}>
-        <Text style={[typography.caption, { color: colors.muted }]}>
-          LATE FEE (₹ OPTIONAL)
-        </Text>
-        <TextInput
-          value={lateFeeText}
-          onChangeText={(t) => setLateFeeText(t.replace(/[^0-9.]/g, ''))}
-          keyboardType="decimal-pad"
-          placeholder="0"
-          placeholderTextColor={colors.muted}
-          accessibilityLabel="Optional late fee"
-          style={[
-            typography.bodySemibold,
-            tabularNums,
-            styles.input,
-            {
-              color: colors.text,
-              backgroundColor: colors.surfaceElevated,
-              borderRadius: radii.chip,
-              marginTop: spacing.xs,
-              paddingHorizontal: spacing.md,
-            },
-          ]}
-        />
+      <View style={[styles.rowGap, { marginTop: spacing.md }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={[typography.caption, { color: colors.muted }]}>
+            REPAY DATE (YYYY-MM-DD)
+          </Text>
+          <TextInput
+            value={repayDateText}
+            onChangeText={(t) => {
+              setRepayDateText(t);
+              setError(null);
+            }}
+            placeholder={toISODateString(new Date())}
+            placeholderTextColor={colors.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            accessibilityLabel="Repayment date"
+            style={[
+              typography.bodySemibold,
+              styles.input,
+              {
+                color: colors.text,
+                backgroundColor: colors.surfaceElevated,
+                borderRadius: radii.chip,
+                marginTop: spacing.xs,
+                paddingHorizontal: spacing.md,
+              },
+            ]}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[typography.caption, { color: colors.muted }]}>
+            LATE FEE (₹ OPT.)
+          </Text>
+          <TextInput
+            value={lateFeeText}
+            onChangeText={(t) => setLateFeeText(t.replace(/[^0-9.]/g, ''))}
+            keyboardType="decimal-pad"
+            placeholder="0"
+            placeholderTextColor={colors.muted}
+            accessibilityLabel="Optional late fee"
+            style={[
+              typography.bodySemibold,
+              tabularNums,
+              styles.input,
+              {
+                color: colors.text,
+                backgroundColor: colors.surfaceElevated,
+                borderRadius: radii.chip,
+                marginTop: spacing.xs,
+                paddingHorizontal: spacing.md,
+              },
+            ]}
+          />
+        </View>
       </View>
+
+      {isCard ? (
+        <View style={{ marginTop: spacing.md }}>
+          <Text style={[typography.caption, { color: colors.muted }]}>
+            NOTE (OPTIONAL)
+          </Text>
+          <TextInput
+            value={noteText}
+            onChangeText={setNoteText}
+            placeholder="e.g. Paid via UPI / Statement cycle"
+            placeholderTextColor={colors.muted}
+            accessibilityLabel="Repayment note"
+            style={[
+              typography.body,
+              styles.input,
+              {
+                color: colors.text,
+                backgroundColor: colors.surfaceElevated,
+                borderRadius: radii.chip,
+                marginTop: spacing.xs,
+                paddingHorizontal: spacing.md,
+              },
+            ]}
+          />
+        </View>
+      ) : null}
 
       <Card
         style={{
@@ -202,9 +414,21 @@ export function PayEmiSheet({
         }}
       >
         <View style={styles.rowBetween}>
-          <Text style={[typography.caption, { color: colors.muted }]}>
-            TOTAL PAYMENT
-          </Text>
+          <View>
+            <Text style={[typography.caption, { color: colors.muted }]}>
+              {isCard ? 'TOTAL REPAYMENT' : 'TOTAL PAYMENT'}
+            </Text>
+            {isCard ? (
+              <Text
+                style={[
+                  typography.caption,
+                  { color: colors.muted, marginTop: 2 },
+                ]}
+              >
+                Remaining due after: {formatCurrency(remainingAfterRepayPaise)}
+              </Text>
+            ) : null}
+          </View>
           <AmountText
             amountPaise={totalOutflowPaise}
             variant="title"
@@ -225,13 +449,21 @@ export function PayEmiSheet({
       ) : null}
 
       <View style={{ marginTop: spacing.xl }}>
-        <Button label="Confirm Payment" fullWidth onPress={handleConfirm} />
+        <Button
+          label={isCard ? 'Confirm Repayment' : 'Confirm Payment'}
+          fullWidth
+          onPress={handleConfirm}
+        />
       </View>
     </BottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
+  rowGap: {
+    flexDirection: 'row',
+    gap: 10,
+  },
   input: {
     height: 46,
   },
@@ -241,4 +473,3 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
 });
-
