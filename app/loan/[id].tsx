@@ -1,5 +1,5 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { Pencil, Plus, Trash2 } from 'lucide-react-native';
+import { Bell, Pencil, Plus, Trash2 } from 'lucide-react-native';
 import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
@@ -26,6 +26,7 @@ import {
   formatDisplayDate,
   parseRupeeInputToPaise,
 } from '@/lib/formatters';
+import { requestNotificationPermissions } from '@/lib/notifications';
 import { LoanPaymentUndoPayload, useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 
@@ -35,6 +36,8 @@ export default function LoanDetailScreen() {
   const { colors, typography, tabularNums, spacing, radii, minTouchTarget } =
     useAppTheme();
 
+  const settings = useFinanceStore((s) => s.settings);
+  const updateSettings = useFinanceStore((s) => s.updateSettings);
   const loans = useFinanceStore((s) => s.loans);
   const deleteLoan = useFinanceStore((s) => s.deleteLoan);
   const undoLoanPayment = useFinanceStore((s) => s.undoLoanPayment);
@@ -303,15 +306,61 @@ export default function LoanDetailScreen() {
         </Card>
 
         {isCard ? (
-          <Card>
-            <View style={styles.scheduleHeader}>
-              <Text style={[typography.heading, { color: colors.text }]}>
-                Repayment History
-              </Text>
-              <Text style={[typography.caption, { color: colors.muted }]}>
-                {cardHistory.length} recorded
-              </Text>
-            </View>
+          <>
+            <Card>
+              <View style={styles.repayHistoryRow}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10 }}>
+                  <Bell
+                    size={18}
+                    color={
+                      settings.notifications.billReminder
+                        ? colors.emis
+                        : colors.muted
+                    }
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={[typography.bodySemibold, { color: colors.text }]}>
+                      Repay Due Notifications
+                    </Text>
+                    <Text style={[typography.caption, { color: colors.muted }]}>
+                      {settings.notifications.billReminder
+                        ? loan.outstandingPaise <= 0
+                          ? 'Card due is ₹0 — reminders pause until next spend'
+                          : due.status === 'paid'
+                            ? `This month settled • Next reminders armed for Day ${loan.dueDay}`
+                            : `3 days before, 1 day before & on Day ${loan.dueDay}`
+                        : 'Bill & credit card reminders are currently off'}
+                    </Text>
+                  </View>
+                </View>
+                {!settings.notifications.billReminder ? (
+                  <Button
+                    label="Enable"
+                    variant="secondary"
+                    onPress={async () => {
+                      await requestNotificationPermissions();
+                      await updateSettings({
+                        notifications: {
+                          ...settings.notifications,
+                          billReminder: true,
+                        },
+                      });
+                      setToast('Enabled credit card repay notifications');
+                    }}
+                  />
+                ) : null}
+              </View>
+            </Card>
+
+            <Card>
+              <View style={styles.scheduleHeader}>
+                <Text style={[typography.heading, { color: colors.text }]}>
+                  Repayment History
+                </Text>
+                <Text style={[typography.caption, { color: colors.muted }]}>
+                  {cardHistory.length} recorded
+                </Text>
+              </View>
 
             {cardHistory.length > 0 ? (
               <View style={{ marginTop: spacing.md }}>
@@ -355,6 +404,7 @@ export default function LoanDetailScreen() {
               </Text>
             )}
           </Card>
+        </>
         ) : (
           /* Amortization Schedule */
           <Card>

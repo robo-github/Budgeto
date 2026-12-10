@@ -202,4 +202,90 @@ describe('Rolling local notification planner', () => {
     expect(plan.some((p) => p.title.includes('Bill due tomorrow: Wi-Fi Fiber'))).toBe(true);
     expect(plan.some((p) => p.title.includes('Bill due today: Wi-Fi Fiber'))).toBe(true);
   });
+
+  it('plans 3-tier credit card repay alerts and skips months already marked paid', () => {
+    const now = new Date(2026, 11, 1, 8, 0, 0); // Dec 1, 2026
+    const settings = {
+      ...createDefaultSettings(),
+      notifications: {
+        dailyReminder: false,
+        billReminder: true,
+        weeklySummary: false,
+      },
+    };
+    const card: Loan = {
+      id: 'cc-1',
+      name: 'HDFC Millennia',
+      lender: 'HDFC',
+      type: 'credit_card',
+      principalPaise: 10_000_000,
+      creditLimitPaise: 10_000_000,
+      annualInterestRate: 0,
+      tenureMonths: 1,
+      emiPaise: 500_000, // ₹5,000 min/planned
+      dueDay: 15,
+      startDate: '2026-11-01',
+      emisPaid: 0,
+      outstandingPaise: 2_500_000, // ₹25,000 total due
+    };
+
+    const plan = buildScheduledReminderPlan({
+      settings,
+      loans: [card],
+      incomeStreams: [],
+      holdings: [],
+      now,
+      windowDays: 40,
+      maxCount: 45,
+    });
+
+    expect(
+      plan.some(
+        (p) =>
+          p.title.includes('Credit card due in 3 days: HDFC Millennia') &&
+          p.triggerDate.getMonth() === 11 &&
+          p.triggerDate.getDate() === 12
+      )
+    ).toBe(true);
+    expect(
+      plan.some(
+        (p) =>
+          p.title.includes('Credit card due tomorrow: HDFC Millennia') &&
+          p.triggerDate.getMonth() === 11 &&
+          p.triggerDate.getDate() === 14
+      )
+    ).toBe(true);
+    expect(
+      plan.some(
+        (p) =>
+          p.title.includes('Credit card due today: HDFC Millennia') &&
+          p.triggerDate.getMonth() === 11 &&
+          p.triggerDate.getDate() === 15
+      )
+    ).toBe(true);
+
+    // When December is already settled, December alerts are suppressed while January stays armed
+    const settledDecPlan = buildScheduledReminderPlan({
+      settings,
+      loans: [{ ...card, lastPaidMonth: '2026-12' }],
+      incomeStreams: [],
+      holdings: [],
+      now,
+      windowDays: 40,
+      maxCount: 45,
+    });
+    expect(settledDecPlan.some((p) => p.triggerDate.getMonth() === 11)).toBe(false);
+
+    // Zero alerts when card due is cleared (₹0)
+    const zeroPlan = buildScheduledReminderPlan({
+      settings,
+      loans: [{ ...card, outstandingPaise: 0 }],
+      incomeStreams: [],
+      holdings: [],
+      now,
+      windowDays: 40,
+      maxCount: 45,
+    });
+    expect(zeroPlan).toEqual([]);
+  });
 });

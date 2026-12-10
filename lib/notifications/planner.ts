@@ -79,9 +79,11 @@ export function buildScheduledReminderPlan(params: {
       );
       const y = refMonth.getFullYear();
       const m = refMonth.getMonth();
+      const monthKey = `${y}-${String(m + 1).padStart(2, '0')}`;
 
       for (const loan of loans) {
         if (loan.outstandingPaise <= 0) continue;
+        if (loan.lastPaidMonth === monthKey) continue;
         if (loan.cadence === 'yearly' && loan.dueMonth) {
           continue;
         }
@@ -92,6 +94,10 @@ export function buildScheduledReminderPlan(params: {
             ? Math.min(loan.outstandingPaise, loan.emiPaise)
             : loan.outstandingPaise
           : loan.emiPaise;
+        const cardExtra =
+          isCard && amountPaise < loan.outstandingPaise
+            ? ` (${formatCurrency(loan.outstandingPaise)} total due)`
+            : '';
         const clampedDay = getClampedDayInMonth(y, m, loan.dueDay);
 
         const threeDaysBefore = new Date(y, m, clampedDay - 3, 9, 30, 0);
@@ -103,7 +109,7 @@ export function buildScheduledReminderPlan(params: {
             id: `loan-pre3-${loan.id}-${y}-${m}`,
             triggerDate: threeDaysBefore,
             title: `${kindLabel} due in 3 days: ${loan.name}`,
-            body: `${formatCurrency(amountPaise)} due in 3 days. Keep your ${
+            body: `${formatCurrency(amountPaise)}${cardExtra} due in 3 days. Keep your ${
               isCard ? 'repayment' : 'EMI bucket'
             } ready.`,
             route: `/loan/${loan.id}`,
@@ -119,7 +125,7 @@ export function buildScheduledReminderPlan(params: {
             id: `loan-pre1-${loan.id}-${y}-${m}`,
             triggerDate: oneDayBefore,
             title: `${kindLabel} due tomorrow: ${loan.name}`,
-            body: `${formatCurrency(amountPaise)} due tomorrow. Keep your ${
+            body: `${formatCurrency(amountPaise)}${cardExtra} due tomorrow. Keep your ${
               isCard ? 'card repayment' : 'EMI bucket'
             } funded.`,
             route: `/loan/${loan.id}`,
@@ -136,7 +142,7 @@ export function buildScheduledReminderPlan(params: {
             triggerDate: dueDayMorning,
             title: `${kindLabel} due today: ${loan.name}`,
             body: `Record ${formatCurrency(amountPaise)} ${
-              isCard ? 'repayment' : 'paid'
+              isCard ? 'repayment & repay date' : 'paid in 1 tap'
             } once settled.`,
             route: `/loan/${loan.id}`,
           });

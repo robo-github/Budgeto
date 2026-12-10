@@ -22,6 +22,7 @@ import {
   resolveChipPresetText,
   toISODateString,
 } from '@/lib/formatters';
+import { requestNotificationPermissions } from '@/lib/notifications';
 import { useFinanceStore } from '@/store';
 import { useAppTheme } from '@/theme';
 import { Loan, LoanCadence, LoanType } from '@/types';
@@ -79,6 +80,7 @@ export function AddLoanSheet({
   onSaved,
 }: AddLoanSheetProps) {
   const { colors, typography, tabularNums, spacing, radii } = useAppTheme();
+  const settings = useFinanceStore((s) => s.settings);
   const upsertLoan = useFinanceStore((s) => s.upsertLoan);
 
   const [name, setName] = useState('Home Loan');
@@ -258,6 +260,9 @@ export function AddLoanSheet({
       };
 
       await upsertLoan(cardLoan);
+      if (settings.notifications.billReminder) {
+        void requestNotificationPermissions();
+      }
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       onSaved?.(cardLoan.name);
       onClose();
@@ -613,6 +618,11 @@ export function AddLoanSheet({
                     {formatCurrency(creditLimitPaise)}
                   </Text>
                 ) : null}
+                <Text style={[typography.caption, { color: colors.muted, marginTop: 2 }]}>
+                  {settings.notifications.billReminder
+                    ? 'Repay alerts: 3d before, 1d before & on due day'
+                    : 'Enable Bill Reminders in Settings for due alerts'}
+                </Text>
               </View>
               <AmountText
                 amountPaise={cardUsedPaise}
